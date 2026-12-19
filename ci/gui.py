@@ -633,7 +633,7 @@ if __name__ == "__main__":
     started = monotonic()
     with open("app.log", "wb") as log:
         executable = Path(os.environ["PEERSTEP_APP"])
-        appdir = ROOT / "squashfs-root"
+        appdir = Path("/opt/boltex")
         assert executable == appdir / "AppRun" and os.getuid() == 1000
         assert executable.resolve(strict=True).is_relative_to(appdir)
         env = dict(os.environ, APPDIR=str(appdir), APPIMAGE="/test/Boltex.AppImage")

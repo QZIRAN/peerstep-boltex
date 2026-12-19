@@ -91,7 +91,16 @@ done
 test -x deps/usr/bin/Xvfb
 test -x deps/usr/bin/python3 || test -L deps/usr/bin/python3
 test -s deps/etc/ssl/certs/ca-certificates.crt
-mkdir build
+# Extract without network access into an empty job-local build directory.
+# Keep the running container's temporary storage non-executable.
+mkdir -m700 build
+docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+  --user "$(id -u):$(id -g)" --workdir /stage \
+  --volume "$PWD/build:/stage:rw" --volume "$PWD/Boltex.AppImage:/input.AppImage:ro" \
+  "$image" /input.AppImage --appimage-extract > /dev/null
+test -f build/squashfs-root/AppRun || { echo "AppRun missing"; exit 1; }
+test -x build/squashfs-root/AppRun || { echo "AppRun is not executable"; exit 1; }
+echo "AppImage extracted and launcher present"
 mv deps Boltex.AppImage build/
 cp "$root/ci/gui.py" peerstep.boltpack peerstep.sha256 build/
 chmod 644 build/peerstep.boltpack
@@ -100,6 +109,7 @@ FROM $image
 COPY deps/usr/ /usr/
 COPY deps/etc/ /etc/
 COPY Boltex.AppImage /test/
+COPY squashfs-root/ /opt/boltex/
 COPY gui.py peerstep.boltpack peerstep.sha256 /test/
 USER 1000
 DOCKER
@@ -137,9 +147,8 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     touch -a -d "yesterday" peerstep.boltpack
     cd "$PEERSTEP_DIR"
     test -w /evidence
-    /test/Boltex.AppImage --appimage-extract > /dev/null
-    test -x "$PWD/squashfs-root/AppRun"
-    export PEERSTEP_APP="$PWD/squashfs-root/AppRun"
+    test -x /opt/boltex/AppRun
+    export PEERSTEP_APP=/opt/boltex/AppRun
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.
     libs=/usr/lib/x86_64-linux-gnu
