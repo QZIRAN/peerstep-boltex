@@ -98,6 +98,26 @@ def wait_window(seconds):
     raise RuntimeError("No visible Boltex window")
 
 
+def visible_size(wid):
+    # XGetImage requires the entire requested area to fit on the display.
+    # The full-size settings view may retain the smaller launcher's origin.
+    sw, sh = map(int, x("getdisplaygeometry").split())
+    for attempt in range(3):
+        if window() != wid:
+            raise RuntimeError("Unexpected application window")
+        pos = dict(re.findall(r"(\w+)=(-?\d+)", x("getwindowgeometry", "--shell", wid)))
+        px, py, w, h = (int(pos[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
+        print("App rectangle", px, py, w, h, "on", sw, sh)
+        if w > sw or h > sh or min(w, h) < 1:
+            raise RuntimeError("Application larger than the isolated display")
+        if 0 <= px <= sw-w and 0 <= py <= sh-h:
+            return w, h
+        if attempt == 0:
+            x("windowmove", wid, 0, 0)
+        sleep(0.6)
+    raise RuntimeError("Application outside the isolated display")
+
+
 def observe(label, wid=None):
     wid = wid or wait_window(5)
     if window() != wid:
@@ -105,12 +125,13 @@ def observe(label, wid=None):
     # Boltex resizes the same X11 window from a compact bar to a full panel.
     # Open a fresh capture for this XID. A cached GTK foreign surface
     # can keep the old bounds (892 x 720) after expanding the settings.
-    geom = dict(re.findall(r"(\w+)=(\d+)", x("getwindowgeometry", "--shell", wid)))
-    width, height = int(geom["WIDTH"]), int(geom["HEIGHT"])
+    width, height = visible_size(wid)
     image = OUT / ("step-" + label + ".png")
     sp.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "x11grab", "-framerate", "10",
             "-window_id", wid, "-video_size", f"{width}x{height}", "-i", os.environ["DISPLAY"],
             "-frames:v", "1", "-threads", "1", "-y", str(image)], check=True, timeout=6)
+    if not image.is_file() or image.stat().st_size == 0:
+        raise RuntimeError("No frame received for the application window")
     # Read the PNG directly with libavcodec. The extracted GTK packages
     # have no post-install loader cache. Only the OCR input is enlarged.
     raw = sp.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", str(image),
