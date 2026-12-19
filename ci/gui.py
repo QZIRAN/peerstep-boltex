@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import secrets
 import subprocess as sp
 import sys
 from time import monotonic, sleep
@@ -18,6 +19,24 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 from gi.repository import Gdk, GdkX11, Gtk
+
+
+def empty_session_keyring():
+    # The test has a private D-Bus and a brand-new tmpfs home. Never connect
+    # to an existing keyring. No password is read, persisted or passed in argv.
+    if (ROOT != Path("/tmp/peerstep") or os.getuid() != 1000 or
+            not Path("/.dockerenv").exists() or not os.environ.get("DBUS_SESSION_BUS_ADDRESS") or
+            (Path.home() / ".local/share/keyrings").exists()):
+        raise RuntimeError("A clean container and fresh session are required")
+    sp.run(["gnome-keyring-daemon", "--daemonize", "--components=secrets", "--unlock"],
+           input=secrets.token_hex(32).encode("ascii"), stdout=sp.DEVNULL,
+           check=True, timeout=8)
+    # Check only that our isolated session owns the standard Secret Service name.
+    reply = sp.check_output(["dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus",
+                             "/org/freedesktop/DBus", "org.freedesktop.DBus.NameHasOwner",
+                             "string:org.freedesktop.secrets"], timeout=5)
+    if b"boolean true" not in reply:
+        raise RuntimeError("No empty session keyring provider")
 
 
 def drag_source():
@@ -160,6 +179,8 @@ def install():
     state = startup()
     for i in range(4):
         words = text(state[1])
+        if "keychain access" in words or "sign in instead" in words:
+            raise RuntimeError("Startup blocked. No personal sign-in attempted.")
         if not re.search("welcome|getting started|onboarding|quick tour|choose your", words):
             break
         if not click(state, ["skip", "later", "continue", "next"]):
@@ -264,6 +285,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         drag_source()
         sys.exit()
+    empty_session_keyring()
     wm = sp.Popen(["openbox", "--config-file", str(ROOT / "wm.xml")],
                   stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     sleep(1)

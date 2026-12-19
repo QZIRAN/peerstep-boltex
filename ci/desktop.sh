@@ -40,7 +40,8 @@ opts+=(-o Dir::State::status="$PWD/base.status")
 apt-get "${opts[@]}" -s --no-install-recommends install minisign xdotool openbox tesseract-ocr tesseract-ocr-eng \
   ca-certificates fonts-dejavu-core fontconfig xkb-data x11-xkb-utils xauth xvfb dbus-x11 dbus-daemon \
   libgl1-mesa-dri libegl-mesa0 xdg-dbus-proxy libglib2.0-bin glib-networking gsettings-desktop-schemas \
-  python3 python3-gi gir1.2-gtk-3.0 ffmpeg libayatana-appindicator3-1 libwebkit2gtk-4.1-0 \
+  gnome-keyring libsecret-1-0 libsecret-tools dbus-bin python3 python3-gi gir1.2-gtk-3.0 ffmpeg \
+  libayatana-appindicator3-1 libwebkit2gtk-4.1-0 \
   | awk '$1=="Inst"{print $2}' > needed
 if [[ -s needed ]]; then
   (cd packages && xargs apt-get "${opts[@]}" -qq download < ../needed)
