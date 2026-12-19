@@ -250,18 +250,38 @@ def pair_position(words, left, right):
     return None
 
 
+def settings_screen(label):
+    if "sign in with" in label or "keychain access" in label:
+        return "stop"
+    if re.search("sections|personalization|desktop app|window settings|system integration|boltex apps", label):
+        return "settings"
+    if re.search("search everything|quick note|hide tips|/notes|needs attention|mail and calendar", label):
+        return "home"
+    return "unknown"
+
+
 def stable_settings(label):
-    key("ctrl+comma")
-    sleep(4)
-    previous = None
-    for _ in range(6):
-        wid = wait_window(3)
-        geom = x("getwindowgeometry", "--shell", wid)
-        if previous == geom:
-            return observe(label, wid)
-        previous = geom
+    for attempt in range(2):
+        key("ctrl+comma")
+        sleep(1.6 if attempt == 0 else 2.6)
+        state = observe(label + str(attempt))
+        kind = settings_screen(text(state[1]))
+        print("Surface after shortcut:", kind)
+        if kind == "settings":
+            sleep(0.6)
+            state = observe(label + "-settled" + str(attempt))
+            if settings_screen(text(state[1])) == "settings":
+                return state
+        if settings_screen(text(state[1])) != "home":
+            break
+        # The launcher may regain focus after first-run prompts. Restore
+        # focus to its search box only on the known, compact home screen.
+        geom = x("getwindowgeometry", "--shell", state[0])
+        if "WIDTH=892" not in geom:
+            break
+        x("mousemove", "--window", state[0], 219, 125, "click", 1)
         sleep(0.6)
-    raise RuntimeError("Settings animation did not settle")
+    return state
 
 
 def rail_point(words):
@@ -278,9 +298,9 @@ def rail_point(words):
 def settings_drop():
     state = stable_settings("settings")
     words = text(state[1])
-    if not re.search("settings|boltex apps|sections|personalization|desktop app", words):
+    if settings_screen(words) != "settings":
         geom = x("getwindowgeometry", "--shell", state[0])
-        if "WIDTH=892" not in geom or "search" not in words:
+        if "WIDTH=892" not in geom or settings_screen(words) != "home":
             raise RuntimeError("No settings entry in the launcher")
         x("mousemove", "--window", state[0], 863, 126, "click", 1)
         sleep(1)
@@ -313,17 +333,32 @@ def settings_drop():
                 opened = True
         if opened:
             state = observe("sections")
-            if "search everything" in text(state[1]) and "settings" not in text(state[1]):
+            if settings_screen(text(state[1])) == "home":
                 state = stable_settings("reopened")
                 if click(state, ["sections"]):
                     state = observe("section-list")
         # The narrow Linux layout uses a vertical icon rail. Use labelled
         # sections or their tooltips rather than a guessed position.
         target = pair_position(state[1], {"boltex", "bolt", "user"}, "apps")
-        if not target:
-            known = [p for word, *p in state[1] if word == "apps" and p[0] < 380]
-            if len(known) == 1:
-                target = known[0]
+        if not target and not rail:
+            # The Settings search button is the first magnifier in its rail.
+            # Query the settings list, not the global launcher or an account.
+            if opened and settings_screen(text(state[1])) != "home":
+                key("Escape")
+                sleep(0.7)
+                state = observe("settings-return")
+            if settings_screen(text(state[1])) == "settings":
+                anchor = rail_point(state[1])
+                if anchor and ((anchor[0] == 26 and abs(anchor[1]-514) <= 8) or
+                               (anchor[0] == 92 and abs(anchor[1]-403) <= 8)):
+                    x("mousemove", "--window", state[0], anchor[0], 220 if anchor[0] == 26 else 99, "click", 1)
+                    sleep(0.75)
+                    state = observe("settings-search")
+                    if "search" in text(state[1]) and settings_screen(text(state[1])) != "home":
+                        x("type", "--delay", "60", "Boltex Apps")
+                        sleep(0.9)
+                        state = observe("matching-settings")
+                        target = pair_position(state[1], {"boltex", "bolt", "user"}, "apps")
         if not rail:
             if not target:
                 raise RuntimeError("Boltex Apps section unavailable")
