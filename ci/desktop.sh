@@ -74,19 +74,30 @@ fi
 )
 test -x deps/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
 test -x desktop/usr/bin/bolt
+# Some Ubuntu archives still have top-level lib/ or bin/ entries.
+# Preserve the base image's usr-merge symlinks and overlay only real paths.
+for sub in lib lib64 bin sbin; do
+  if [[ -d deps/$sub && ! -L deps/$sub ]]; then
+    mkdir -p "deps/usr/$sub"
+    cp -an "deps/$sub/." "deps/usr/$sub/"
+  fi
+done
+test -x deps/usr/bin/Xvfb
+test -x deps/usr/bin/python3 || test -L deps/usr/bin/python3
+test -s deps/etc/ssl/certs/ca-certificates.crt
 mkdir build
 mv deps desktop build/
 cp "$root/ci/gui.py" peerstep.boltpack build/
 chmod 644 build/peerstep.boltpack
-cat > build/Dockerfile <<'DOCKER'
-ARG BASE
-FROM ${BASE}
-COPY deps/ /
-COPY desktop/ /
+cat > build/Dockerfile <<DOCKER
+FROM $image
+COPY deps/usr/ /usr/
+COPY deps/etc/ /etc/
+COPY desktop/usr/ /usr/
 COPY gui.py peerstep.boltpack /test/
 USER 1000
 DOCKER
-docker build --network=none --build-arg BASE="$image" --tag peerstep-check:local build
+docker build --network=none --tag peerstep-check:local build
 # The only shared directory is the dedicated evidence directory. No devices,
 # host display, ports, secrets or socket are passed through to the application.
 chmod 0770 "$root/evidence"
