@@ -1,0 +1,146 @@
+{
+  "@vitejs/plugin-react@4.4.1": {
+    "engines": {
+      "node": "^14.18.0 || >=16.0.0"
+    },
+    "name": "@vitejs/plugin-react",
+    "peerDependencies": {
+      "vite": "^4.2.0 || ^5.0.0 || ^6.0.0"
+    },
+    "version": "4.4.1"
+  },
+  "@vitejs/plugin-react@5.0.0": {
+    "engines": {
+      "node": "^20.19.0 || >=22.12.0"
+    },
+    "name": "@vitejs/plugin-react",
+    "peerDependencies": {
+      "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"
+    },
+    "version": "5.0.0"
+  },
+  "react-dom@18.3.1": {
+    "name": "react-dom",
+    "peerDependencies": {
+      "react": "^18.3.1"
+    },
+    "version": "18.3.1"
+  },
+  "react-dom@19.0.0": {
+    "name": "react-dom",
+    "peerDependencies": {
+      "react": "^19.0.0"
+    },
+    "version": "19.0.0"
+  },
+  "vite@6.3.5": {
+    "engines": {
+      "node": "^18.0.0 || ^20.0.0 || >=22.0.0"
+    },
+    "name": "vite",
+    "peerDependencies": {
+      "@types/node": "^18.0.0 || ^20.0.0 || >=22.0.0",
+      "jiti": ">=1.21.0",
+      "less": "*",
+      "lightningcss": "^1.21.0",
+      "sass": "*",
+      "sass-embedded": "*",
+      "stylus": "*",
+      "sugarss": "*",
+      "terser": "^5.16.0",
+      "tsx": "^4.8.1",
+      "yaml": "^2.4.2"
+    },
+    "peerDependenciesMeta": {
+      "@types/node": {
+        "optional": true
+      },
+      "jiti": {
+        "optional": true
+      },
+      "less": {
+        "optional": true
+      },
+      "lightningcss": {
+        "optional": true
+      },
+      "sass": {
+        "optional": true
+      },
+      "sass-embedded": {
+        "optional": true
+      },
+      "stylus": {
+        "optional": true
+      },
+      "sugarss": {
+        "optional": true
+      },
+      "terser": {
+        "optional": true
+      },
+      "tsx": {
+        "optional": true
+      },
+      "yaml": {
+        "optional": true
+      }
+    },
+    "version": "6.3.5"
+  },
+  "vite@7.0.0": {
+    "engines": {
+      "node": "^20.19.0 || >=22.12.0"
+    },
+    "name": "vite",
+    "peerDependencies": {
+      "@types/node": "^20.19.0 || >=22.12.0",
+      "jiti": ">=1.21.0",
+      "less": "^4.0.0",
+      "lightningcss": "^1.21.0",
+      "sass": "^1.70.0",
+      "sass-embedded": "^1.70.0",
+      "stylus": ">=0.54.8",
+      "sugarss": "^5.0.0",
+      "terser": "^5.16.0",
+      "tsx": "^4.8.1",
+      "yaml": "^2.4.2"
+    },
+    "peerDependenciesMeta": {
+      "@types/node": {
+        "optional": true
+      },
+      "jiti": {
+        "optional": true
+      },
+      "less": {
+        "optional": true
+      },
+      "lightningcss": {
+        "optional": true
+      },
+      "sass": {
+        "optional": true
+      },
+      "sass-embedded": {
+        "optional": true
+      },
+      "stylus": {
+        "optional": true
+      },
+      "sugarss": {
+        "optional": true
+      },
+      "terser": {
+        "optional": true
+      },
+      "tsx": {
+        "optional": true
+      },
+      "yaml": {
+        "optional": true
+      }
+    },
+    "version": "7.0.0"
+  }
+}

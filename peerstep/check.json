@@ -1,0 +1,223 @@
+{
+  "script": "scripts/peerstep__plan.py",
+  "interpreter": "python3",
+  "manifest_actions": 0,
+  "cases": [
+    {
+      "name": "Start with real scenarios",
+      "args": [
+        "home"
+      ],
+      "expect": {
+        "text_present": [
+          "Vite",
+          "React DOM",
+          "registry.npmjs.org"
+        ]
+      }
+    },
+    {
+      "name": "No private paths",
+      "args": [
+        "plan",
+        "../bad",
+        "1.0.0",
+        "2.0.0",
+        "20.0.0"
+      ],
+      "expect": {
+        "text_present": [
+          "Public package"
+        ]
+      }
+    },
+    {
+      "name": "Require exact pins",
+      "args": [
+        "plan",
+        "vite",
+        "6.3.5",
+        "latest",
+        "20.18.0"
+      ],
+      "expect": {
+        "text_present": [
+          "stable"
+        ]
+      }
+    },
+    {
+      "name": "No ambiguous pins",
+      "args": [
+        "plan",
+        "vite",
+        "6.3.5",
+        "7.0.0",
+        "20.18.0",
+        "sass=1.2.3,sass=1.2.4"
+      ],
+      "expect": {
+        "text_present": [
+          "Duplicate"
+        ]
+      }
+    },
+    {
+      "name": "No network from incomplete table",
+      "args": [
+        "matrix",
+        "vite",
+        "6.3.5"
+      ],
+      "expect": {
+        "text_present": [
+          "Usage"
+        ]
+      }
+    },
+    {
+      "name": "Invalid view",
+      "args": [
+        "bad"
+      ],
+      "expect": {
+        "text_present": [
+          "Usage"
+        ]
+      }
+    },
+    {
+      "name": "CI and optional peer both break",
+      "args": [
+        "plan",
+        "vite"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "New conflict",
+          "Shared floor 20.19.0",
+          "Shared floor 1.70.0",
+          "2 conflicts"
+        ]
+      }
+    },
+    {
+      "name": "CI after changing both pins",
+      "args": [
+        "plan",
+        "ci"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "Node / Fits",
+          "sass / Fits",
+          "0 conflicts"
+        ]
+      }
+    },
+    {
+      "name": "Paired release required",
+      "args": [
+        "plan",
+        "react"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "1 conflict",
+          "react / New conflict",
+          "Together"
+        ]
+      }
+    },
+    {
+      "name": "Target fits but old release no longer does",
+      "args": [
+        "plan",
+        "paired"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "Test together",
+          "react / Fits"
+        ]
+      }
+    },
+    {
+      "name": "Scoped package",
+      "args": [
+        "plan",
+        "plugin"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "@vitejs/plugin-react",
+          "Node / Fits",
+          "vite / Fits"
+        ]
+      }
+    },
+    {
+      "name": "Table view",
+      "args": [
+        "matrix",
+        "vite"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "Node / New conflict",
+          "sass / New conflict"
+        ]
+      }
+    },
+    {
+      "name": "No pin provided",
+      "args": [
+        "plan",
+        "react-dom",
+        "18.3.1",
+        "19.0.0",
+        "22.14.0"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "Check pin",
+          "Review pins"
+        ]
+      }
+    },
+    {
+      "name": "Long form with multiple pins",
+      "args": [
+        "plan",
+        "vite",
+        "6.3.5",
+        "7.0.0",
+        "20.19.0",
+        "sass=1.70.0,less=3.0.0"
+      ],
+      "fixture": true,
+      "expect": {
+        "text_present": [
+          "Sample data",
+          "less / New conflict",
+          "sass / Fits"
+        ]
+      }
+    }
+  ],
+  "kit": "scripts/peerstep__bolt_app_kit.py"
+}

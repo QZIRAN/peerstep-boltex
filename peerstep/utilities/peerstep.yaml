@@ -1,0 +1,59 @@
+schema_version: 1
+runtime: bridge
+id: peerstep
+chip: peerstep
+title: "Peerstep"
+icon: package
+description: "Compare two public npm releases against Node and peer pins. Queries go to registry.npmjs.org. Public names only."
+placeholder_examples: ["Enter for live comparisons", "plan vite 6.3.5 7.0.0 20.18.0", "plan react-dom 18.3.1 19.0.0 22.14.0 react=18.3.1"]
+emits: Generic
+permissions:
+  network:
+    - { host: registry.npmjs.org, methods: [GET], sends_input: true }
+args:
+  - { name: view, from: "query.word(0)", default: "home" }
+  - { name: arg, from: "query.word(1)", default: "none" }
+  - { name: before, from: "query.word(2)", default: "none" }
+  - { name: after, from: "query.word(3)", default: "none" }
+  - { name: runtimepin, from: "query.word(4)", default: "none" }
+  - { name: peers, from: "query.word(5)", default: "none" }
+  - { name: extra, from: "query.word(6)", default: "none" }
+bridge:
+  command:
+    macos: "python3 -I -B {{scripts_dir}}/peerstep__plan.py {{view}} {{arg}} {{before}} {{after}} {{runtimepin}} {{peers}} {{extra}} {{scripts_dir}}/peerstep__bolt_app_kit.py"
+    linux: "python3 -I -B {{scripts_dir}}/peerstep__plan.py {{view}} {{arg}} {{before}} {{after}} {{runtimepin}} {{peers}} {{extra}} {{scripts_dir}}/peerstep__bolt_app_kit.py"
+    windows: "python -I -B {{scripts_dir}}/peerstep__plan.py {{view}} {{arg}} {{before}} {{after}} {{runtimepin}} {{peers}} {{extra}} {{scripts_dir}}/peerstep__bolt_app_kit.py"
+  parse: json
+  timeout_seconds: 18
+presentation:
+  widget: list
+  title_field: title
+  subtitle_field: subtitle
+  view_arg: view
+  right_widget:
+    kind: detail
+    mode: selected_row
+    bind:
+      title: "{{row.heading}}"
+      subtitle: "{{row.context}}"
+      fields:
+        - { label: "From", value: "{{row.old}}" }
+        - { label: "To", value: "{{row.new}}" }
+        - { label: "Your pin", value: "{{row.pin}}" }
+        - { label: "Order", value: "{{row.order}}" }
+        - { label: "Next step", value: "{{row.next_step}}" }
+        - { label: "Source", value: "{{row.source}}" }
+  views:
+    home: {}
+    plan: {}
+    matrix:
+      right_widget:
+        kind: table
+        mode: list_data
+        bind:
+          columns:
+            - { field: item, label: "Requirement" }
+            - { field: pin, label: "Pin" }
+            - { field: prior, label: "Before" }
+            - { field: result, label: "After" }
+            - { field: order, label: "Order" }

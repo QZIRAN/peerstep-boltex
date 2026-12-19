@@ -1,0 +1,19 @@
+Peerstep
+The following upstream notice applies to the vendored Bolt Apps Python kit.
+Upstream repository and referenced files: https://github.com/SparcleHQ/bolt-apps
+
+Bolt Apps
+Copyright 2026 Sparcle Inc.
+
+This product includes software developed by Sparcle Inc. (https://sparcle.app/).
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Apache License covers the files in this repository. It does not cover the Bolt
+application, which is separate software offered under its own terms at
+https://sparcle.app/terms/. It does not license the names or logos "Sparcle" or "Bolt"
+(see TRADEMARKS.md).
+
+This repository contains no third-party source code. The toolkit has no dependencies and
+the Python kit uses only the Python standard library. Example apps can show data from
+third-party web services, which have their own terms; see THIRD-PARTY-NOTICES.md.

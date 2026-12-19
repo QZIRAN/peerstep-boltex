@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "peerstep",
+  "title": "Peerstep",
+  "role": "Maintainers planning an npm upgrade across CI and development",
+  "saves": "Comparing release manifests and guessing which dependency to change first",
+  "summary": "Compare two public npm releases against your Node and peer pins. See new blockers, shared ranges and a rollout checklist without opening the project.",
+  "author": {
+    "name": "QZIRAN",
+    "link": "https://github.com/QZIRAN"
+  },
+  "tier": 3,
+  "permissions": [
+    "runs_commands",
+    "network"
+  ],
+  "platforms": [
+    "windows",
+    "macos",
+    "linux"
+  ],
+  "requires": [
+    {
+      "interpreter": "python",
+      "min_version": "3.9"
+    }
+  ],
+  "min_bolt_version": "0.1.185",
+  "tests": []
+}
