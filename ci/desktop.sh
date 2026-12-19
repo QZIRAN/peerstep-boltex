@@ -18,9 +18,25 @@ node "$cli" verify "$app"
 node "$cli" keygen --out signer.pem >/dev/null
 notes="Runs Python and sends the public package name and two releases to registry.npmjs.org via HTTPS GET. Node and peer pins stay local."
 node "$cli" pack "$app" --personal --notes "$notes" --key signer.pem --out peerstep.boltpack
+# Control for the import failure only. Preserve the exact upstream declarative
+# transform and credit, identify our disposable signer, never execute it.
+cp -R kit/apps/csv-to-markdown csv-to-markdown
+echo "01626097a4ca04d0fb49fe37215de3ac602e61c3f4fcb5426a63172587dd0b70  csv-to-markdown/utilities/csv2md.yaml" | sha256sum -c -
+test ! -e csv-to-markdown/scripts
+python3 -I - <<'PY'
+import json, pathlib
+file = pathlib.Path("csv-to-markdown/bolt-app.json")
+data = json.loads(file.read_bytes())
+assert data["id"] == "csv-to-markdown" and data["tier"] == 2
+data["author"]["name"] = "Local test build of " + data["author"]["name"] + " example"
+file.write_text(json.dumps(data, indent=2) + "\n")
+PY
+node "$cli" lint csv-to-markdown --personal
+node "$cli" pack csv-to-markdown --personal --notes "Upstream CSV example. Temporary self-signed control for import only." --key signer.pem --out control.boltpack
 rm -- signer.pem
 node "$cli" verify peerstep.boltpack
-sha256sum peerstep.boltpack > peerstep.sha256
+node "$cli" verify control.boltpack
+sha256sum peerstep.boltpack control.boltpack > peerstep.sha256
 python3 -I -B "$root/test_plan.py"
 python3 -I -B "$root/test_live.py"
 
@@ -65,7 +81,7 @@ fi
 mkdir -p deps/etc/ssl/certs
 cat deps/usr/share/ca-certificates/mozilla/*.crt > deps/etc/ssl/certs/ca-certificates.crt
 base=https://github.com/SparcleHQ/sparcle.app/releases/download/v1.0.5
-file=Bolt-Enterprise-1.0.5-x86_64-unknown-linux-gnu.AppImage
+file=Bolt-Enterprise-1.0.5-x86_64-unknown-linux-gnu.deb
 for f in SHA256SUMS SHA256SUMS.minisig; do curl -fsSL --retry 2 -o "$f" "$base/$f"; done
 # Current manifest key from https://sparcle.app/trust/verify-download/
 LD_LIBRARY_PATH="$lib" minisign -Vm SHA256SUMS -P 'RWQBt+ogkSEKs9EHr6yPmogrPedM92bneMQlz4SZS2bpSfzhABNpJ7vk'
@@ -73,13 +89,19 @@ awk -v f="$file" '$2==f || $2=="*"f {print $1 "  " f}' SHA256SUMS > chosen.sha
 [[ $(wc -l < chosen.sha) == 1 ]]
 curl -fsSL --retry 2 -o "$file" "$base/$file"
 sha256sum -c chosen.sha
-echo "e651bd9d70360d01adb5d4b8ad713fa5d003279236f12e82f894297ce7e0c6cf  $file" | sha256sum -c -
-# Keep the verified payload intact. Extract only in the non-root container.
-cp "$file" Boltex.AppImage
-chmod 0555 Boltex.AppImage
+echo "7f4f9ae0a34fa4b8a52872906e67c48c014c2e1bf50a56381352ef737bbd188c  $file" | sha256sum -c -
+# Extract the signed payload without invoking maintainer scripts or installing.
+dpkg-deb -x "$file" desktop
+launch=$(awk -F= '/^Exec=/{print $2; exit}' desktop/usr/share/applications/*.desktop)
+binary=$(basename "${launch%% *}" | tr -d '"')
+if ! [[ $binary =~ ^[a-zA-Z0-9._-]+$ && -x desktop/usr/bin/$binary ]]; then
+  echo "Desktop launcher not found in the signed package"
+  find desktop/usr/bin -maxdepth 1 -type f -printf '%f\n'
+  exit 1
+fi
 )
 test -x deps/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
-test -x Boltex.AppImage
+test -x desktop/usr/bin/bolt
 # Some Ubuntu archives still have top-level lib/ or bin/ entries.
 # Preserve the base image's usr-merge symlinks and overlay only real paths.
 for sub in lib lib64 bin sbin; do
@@ -91,28 +113,16 @@ done
 test -x deps/usr/bin/Xvfb
 test -x deps/usr/bin/python3 || test -L deps/usr/bin/python3
 test -s deps/etc/ssl/certs/ca-certificates.crt
-# Extract without network access into an empty job-local build directory.
-# Keep the running container's temporary storage non-executable.
-mkdir -m700 build
-docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
-  --user "$(id -u):$(id -g)" --workdir /stage \
-  --volume "$PWD/build:/stage:rw" --volume "$PWD/Boltex.AppImage:/input.AppImage:ro" \
-  "$image" /input.AppImage --appimage-extract > /dev/null
-test -f build/squashfs-root/AppRun || { echo "AppRun missing"; exit 1; }
-test -x build/squashfs-root/AppRun || { echo "AppRun is not executable"; exit 1; }
-echo "AppImage extracted and launcher present"
-mv deps Boltex.AppImage build/
-cp "$root/ci/gui.py" peerstep.boltpack peerstep.sha256 build/
-chmod 644 build/peerstep.boltpack
+mkdir build
+mv deps desktop build/
+cp "$root/ci/gui.py" peerstep.boltpack control.boltpack peerstep.sha256 build/
+chmod 644 build/peerstep.boltpack build/control.boltpack
 cat > build/Dockerfile <<DOCKER
 FROM $image
 COPY deps/usr/ /usr/
 COPY deps/etc/ /etc/
-# Keep owner-only AppImage files accessible to the extracting user's
-# counterpart in the read-only container. Do not change file modes.
-COPY --chown=1000:1000 Boltex.AppImage /test/
-COPY --chown=1000:1000 squashfs-root/ /opt/boltex/
-COPY gui.py peerstep.boltpack peerstep.sha256 /test/
+COPY desktop/usr/ /usr/
+COPY gui.py peerstep.boltpack control.boltpack peerstep.sha256 /test/
 USER 1000
 DOCKER
 docker build --network=none --tag peerstep-check:local build
@@ -124,18 +134,18 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
   --tmpfs /tmp:rw,nosuid,nodev,size=1800m --volume "$root/evidence:/evidence:rw" \
   peerstep-check:local bash -euc '
     export LANG=C.UTF-8 CI=1 PEERSTEP_DIR=/tmp/peerstep PEERSTEP_EVIDENCE=/evidence
-    export NO_AT_BRIDGE=1
+    export PEERSTEP_APP=/usr/bin/bolt NO_AT_BRIDGE=1
     mkdir -m700 "$PEERSTEP_DIR"
     cd "$PEERSTEP_DIR"
     export HOME=$PWD/home TMPDIR=$PWD/tmp XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m700 "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR"
-    # Supply only the verified archive in a dedicated file chooser directory.
+    # Supply only the two verified archives in the private test folder.
     export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
     export XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state"
     mkdir -m700 -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$HOME/Downloads"
     echo "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"" > "$XDG_CONFIG_HOME/user-dirs.dirs"
     cd "$HOME/Downloads"
-    cp /test/peerstep.boltpack .
+    cp /test/peerstep.boltpack /test/control.boltpack .
     sha256sum -c /test/peerstep.sha256
     gzip -t peerstep.boltpack
     tar -xOzf peerstep.boltpack bundle.json > "$TMPDIR/gnu.json"
@@ -144,19 +154,14 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     cmp "$TMPDIR/gnu.json" "$TMPDIR/bsd.json"
     python3 -I -c "import json,sys; data=json.load(open(sys.argv[1])); assert data[\"manifest_count\"] == 3" "$TMPDIR/gnu.json"
     echo "Both archive readers confirmed bundle.json with three manifests"
-    # Record whether the picker actually delivers the file. Only this
-    # disposable input has an old access time, the archive is unchanged.
-    touch -a -d "yesterday" peerstep.boltpack
+    gzip -t control.boltpack
+    tar -xOzf control.boltpack bundle.json > "$TMPDIR/control.json"
+    bsdtar -xOzf control.boltpack bundle.json | cmp "$TMPDIR/control.json" -
+    python3 -I -c "import json,sys; p,c = [json.load(open(f)) for f in sys.argv[1:]]; assert p[\"signer_pubkey\"] == c[\"signer_pubkey\"]; assert [e[\"path\"] for e in c[\"entries\"]] == [\"manifests/utilities/csv2md.yaml\"]" "$TMPDIR/gnu.json" "$TMPDIR/control.json"
+    echo "Control has one YAML file, the same temporary signer, and no script"
+    touch -a -d "yesterday" peerstep.boltpack control.boltpack
     cd "$PEERSTEP_DIR"
     test -w /evidence
-    test -x /opt/boltex/AppRun
-    test -O /opt/boltex/AppRun
-    test ! -w /opt/boltex/AppRun
-    if test -e /opt/boltex/usr/bin/bolt; then
-      test -x /opt/boltex/usr/bin/bolt
-      echo "Unprivileged launcher and application executable on read-only image"
-    fi
-    export PEERSTEP_APP=/opt/boltex/AppRun
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.
     libs=/usr/lib/x86_64-linux-gnu

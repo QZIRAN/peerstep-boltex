@@ -453,8 +453,42 @@ def settings_import():
     if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
     state = expand_device(state)
+    result = inspect_file(state, "peerstep")
+    if rejected(result):
+        # Close only the identified rejection dialog. Never confirm an
+        # installation of the control, even if its review succeeds.
+        if result[0] != window() or visible_size(result[0]) != (1440, 960):
+            raise RuntimeError("Unexpected pack rejection layout")
+        close = [(word, a, b) for word, a, b in result[1]
+                 if word == "close" and 840 < a < 915 and 556 < b < 606]
+        if not click((result[0], close), ["close"]):
+            # The observed rejection dialog has a Close button at 878,580.
+            if result[0] != window() or "bundle.json" not in text(result[1]):
+                raise RuntimeError("Pack rejection could not be safely dismissed")
+            x("mousemove", "--window", result[0], 878, 580, "click", 1)
+            sleep(1)
+        x("mousemove", "--window", result[0], 195, 390)
+        sleep(1)
+        panel = observe("control-panel", result[0])
+        if rejected(panel):
+            raise RuntimeError("Pack rejection still visible")
+        comparison = inspect_file(panel, "control")
+        if rejected(comparison):
+            raise RuntimeError("Both Peerstep and the script-free control failed pack recognition")
+        raise RuntimeError("Peerstep rejected. Control dialog saved for review. No installation attempted.")
+    return result
+
+
+def rejected(state):
+    return bool(re.search("not_a_pack|no bundle.json|not a boltex pack", text(state[1])))
+
+
+def inspect_file(state, name):
+    if name not in ("peerstep", "control"):
+        raise RuntimeError("Unknown test file")
+    prefix = "" if name == "peerstep" else "control-"
     point = pack_button(state[1])
-    screenshot = OUT / "step-personal-apps.png"
+    screenshot = OUT / ("step-personal-apps.png" if not prefix else "step-control-panel.png")
     if not point and screenshot.is_file() and visible_size(state[0]) == (1440, 960):
         rgb = sp.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", str(screenshot),
                                "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-"],
@@ -471,24 +505,21 @@ def settings_import():
         if active and active != state[0]:
             break
     print("Picker window sizes", [(w, h) for _, _, w, h in visible_windows()])
-    chooser = observe("file-picker")
+    chooser = observe(prefix + "file-picker")
     if chooser[0] == state[0] or not re.search(
             "open|select file|file name|recently used|cancel", text(chooser[1])):
         raise RuntimeError("No separate Boltex file picker")
     key("ctrl+l")
     sleep(0.35)
-    archive = ROOT / "home" / "Downloads" / "peerstep.boltpack"
+    archive = ROOT / "home" / "Downloads" / (name + ".boltpack")
     before = archive.stat().st_atime_ns
     x("type", "--delay", "40", str(archive))
     sleep(0.8)
-    # The chooser belongs to the application and contains a single test file.
-    observe("selected-pack", chooser[0])
+    observe(prefix + "selected-pack", chooser[0])
     key("Return")
     sleep(1.8)
-    result = observe("file-review")
-    print("Archive accessed during selection", archive.stat().st_atime_ns > before)
-    if re.search("not_a_pack|no bundle.json|not a boltex pack", text(result[1])):
-        raise RuntimeError("The official desktop rejected the verified archive at pack recognition")
+    result = observe(prefix + "file-review")
+    print(name, "Archive accessed during selection", archive.stat().st_atime_ns > before)
     return result
 
 
@@ -651,11 +682,8 @@ if __name__ == "__main__":
     started = monotonic()
     with open("app.log", "wb") as log:
         executable = Path(os.environ["PEERSTEP_APP"])
-        appdir = Path("/opt/boltex")
-        assert executable == appdir / "AppRun" and os.getuid() == 1000
-        assert executable.resolve(strict=True).is_relative_to(appdir)
-        env = dict(os.environ, APPDIR=str(appdir), APPIMAGE="/test/Boltex.AppImage")
-        app = sp.Popen([str(executable)], stdout=log, stderr=log, env=env, start_new_session=True)
+        assert executable.resolve(strict=True) == Path("/usr/bin/bolt") and os.getuid() == 1000
+        app = sp.Popen([str(executable)], stdout=log, stderr=log, start_new_session=True)
         try:
             install()
             exercise()
