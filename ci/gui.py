@@ -195,6 +195,7 @@ def launcher_ready(words, width):
 def startup():
     sleep(8)
     restored = False
+    summoned = False
     for attempt in range(10):
         sleep(3)
         if not window():
@@ -221,9 +222,18 @@ def startup():
                 foreground = observe("foreground-launcher")
                 if launcher_ready(foreground[1], 892):
                     return foreground
+            if (not summoned and len(windows) == 1 and not restored
+                    and windows[0][1] == state[0] and attempt == 1):
+                # Official local shortcut shown by the first-run tour.
+                # Individual use is account-free. Never use a login button.
+                summoned = True
+                print("Requesting the local launcher with the tour shortcut")
+                x("key", "ctrl+alt+space")
+                sleep(1)
+                continue
             if attempt >= 3:
                 break
-        print("Waiting for the local launcher, no input sent to the welcome window")
+        print("Waiting for the local launcher, no account controls used")
     raise RuntimeError("Local launcher unavailable. No sign-in or import attempted.")
 
 
