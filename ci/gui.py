@@ -39,7 +39,8 @@ def drag_source():
 
 def x(*args, optional=False):
     return sp.run(["xdotool", *map(str, args)], check=not optional,
-                  text=True, stdout=sp.PIPE, timeout=5).stdout.strip()
+                  text=True, stdout=sp.PIPE, stderr=sp.DEVNULL if optional else None,
+                  timeout=5).stdout.strip()
 
 
 def window():
@@ -131,19 +132,40 @@ def query(shortcut):
     sleep(2.6)
 
 
-def install():
-    sleep(10)
+def content_ready(words):
+    # A visible GTK menu does not imply the launcher web view has painted.
+    menu = {"boltex", "bolt", "edit", "view", "file", "help", "window"}
+    return any(len(word) >= 3 and word not in menu for word, _, _ in words)
+
+
+def startup():
+    sleep(8)
     if not window():
         x("key", "alt+space")
-    start = wait_window(22)
-    sleep(3)
+    wait_window(22)
+    for attempt in range(6):
+        sleep(3)
+        state = observe("startup-" + str(attempt))
+        if content_ready(state[1]):
+            return state
+        if attempt == 2:
+            # The Linux launcher has its own shortcut and may be a separate window.
+            x("key", "alt+space")
+            wait_window(5)
+    raise RuntimeError("No rendered application content. Import was not attempted.")
+
+
+def install():
+    state = startup()
     for i in range(4):
-        state = observe("startup-" + str(i))
         words = text(state[1])
         if not re.search("welcome|getting started|onboarding|quick tour|choose your", words):
             break
         if not click(state, ["skip", "later", "continue", "next"]):
             break
+        if not window():
+            break
+        state = observe("welcome-" + str(i))
     if not window():
         x("key", "alt+space")
         sleep(1)
@@ -158,7 +180,7 @@ def install():
         for distance in [12, 24, 40, 65, 90]:
             x("mousemove_relative", distance, 0)
             sleep(0.12)
-        x("mousemove", "--window", wid, 250, 36)
+        x("mousemove", "--window", wid, 250, 40)
         sleep(0.55)
         x("mousemove_relative", 10, 2)
         sleep(0.5)
@@ -256,13 +278,15 @@ if __name__ == "__main__":
             print("Launch through trial", round(elapsed, 2), "s")
         finally:
             print("Application exit at end of test:", app.poll())
-            if app.poll() is not None:
-                # Only categories, never application logs or environment contents.
-                message = Path("app.log").read_bytes()[:100000].lower()
-                for hint in ["cannot open display", "error while loading shared libraries",
-                             "sandbox", "permission denied", "segmentation fault", "not found", "panic"]:
-                    if hint.encode() in message:
-                        print("Startup diagnostic:", hint)
+            # A live process can still have a failed web view. Report categories
+            # only. Never publish the application log or environment contents.
+            message = Path("app.log").read_bytes()[:150000].lower()
+            for hint in ["cannot open display", "error while loading shared libraries",
+                         "sandbox", "permission denied", "segmentation fault", "not found", "panic",
+                         "gbm buffer", "egl", "dmabuf", "webprocess", "networkprocess",
+                         "bwrap", "failed to load", "webkit", "schema", "dbus", "gdk-warning"]:
+                if hint.encode() in message:
+                    print("Startup diagnostic:", hint)
             if app.poll() is None:
                 os.killpg(app.pid, signal.SIGTERM)
             wm.terminate()

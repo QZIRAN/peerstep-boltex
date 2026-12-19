@@ -58,7 +58,10 @@ echo "e651bd9d70360d01adb5d4b8ad713fa5d003279236f12e82f894297ce7e0c6cf  $file" |
 chmod u+x "$file"
 "./$file" --appimage-extract >/dev/null
 export APPDIR="$PWD/squashfs-root" APPIMAGE="$PWD/$file"
+# Xvfb is a software display. Avoid GPU buffer sharing in the web view.
+# Leave the browser and application security sandboxes intact.
 export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 OMP_THREAD_LIMIT=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
 export PEERSTEP_EVIDENCE="$root/evidence"
 printf '<openbox_config xmlns="http://openbox.org/3.4/rc"><keyboard/></openbox_config>\n' > wm.xml
 timeout 175s xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' \
