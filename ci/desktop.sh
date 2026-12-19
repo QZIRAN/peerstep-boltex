@@ -126,7 +126,16 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     python3 -I -c "import ssl; assert ssl.create_default_context().get_ca_certs()"
     export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 OMP_THREAD_LIMIT=1
     export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
-    echo "<openbox_config xmlns=\"http://openbox.org/3.4/rc\"><keyboard/></openbox_config>" > wm.xml
+    # The settings panel takes the entire display. External decorations
+    # would place the last part of the application outside X11 bounds.
+    cat > wm.xml <<XML
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <keyboard/>
+  <applications>
+    <application class="*"><decor>no</decor></application>
+  </applications>
+</openbox_config>
+XML
     timeout 175s xvfb-run -a -s "-screen 0 1440x960x24 -nolisten tcp" \
       dbus-run-session -- /usr/bin/python3 -u /test/gui.py
   '
