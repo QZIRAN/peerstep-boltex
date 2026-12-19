@@ -123,8 +123,11 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     export HOME=$PWD/home TMPDIR=$PWD/tmp XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m700 "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR"
     # Supply only the verified archive in a dedicated file chooser directory.
-    mkdir -m700 incoming
-    cd incoming
+    export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
+    export XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state"
+    mkdir -m700 -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$HOME/Downloads"
+    echo "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"" > "$XDG_CONFIG_HOME/user-dirs.dirs"
+    cd "$HOME/Downloads"
     cp /test/peerstep.boltpack .
     sha256sum -c /test/peerstep.sha256
     gzip -t peerstep.boltpack
@@ -134,7 +137,10 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     cmp "$TMPDIR/gnu.json" "$TMPDIR/bsd.json"
     python3 -I -c "import json,sys; data=json.load(open(sys.argv[1])); assert data[\"manifest_count\"] == 3" "$TMPDIR/gnu.json"
     echo "Both archive readers confirmed bundle.json with three manifests"
-    cd ..
+    # Record whether the picker actually delivers the file. Only this
+    # disposable input has an old access time, the archive is unchanged.
+    touch -a -d "yesterday" peerstep.boltpack
+    cd "$PEERSTEP_DIR"
     test -w /evidence
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.

@@ -449,13 +449,19 @@ def settings_import():
         raise RuntimeError("No separate Boltex file picker")
     key("ctrl+l")
     sleep(0.35)
-    x("type", "--delay", "40", str(ROOT / "incoming" / "peerstep.boltpack"))
+    archive = ROOT / "home" / "Downloads" / "peerstep.boltpack"
+    before = archive.stat().st_atime_ns
+    x("type", "--delay", "40", str(archive))
     sleep(0.8)
     # The chooser belongs to the application and contains a single test file.
     observe("selected-pack", chooser[0])
     key("Return")
     sleep(1.8)
-    return observe("file-review")
+    result = observe("file-review")
+    print("Archive accessed during selection", archive.stat().st_atime_ns > before)
+    if re.search("not_a_pack|no bundle.json|not a boltex pack", text(result[1])):
+        raise RuntimeError("The official desktop rejected the verified archive at pack recognition")
+    return result
 
 
 def pack_diagnostic(output):
@@ -465,8 +471,13 @@ def pack_diagnostic(output):
              b"tar", b"gzip", b"decode", b"read-only", b"permission denied",
              b"no such file", b"too large", b"invalid", b"not found", b"refused",
              b"peerstep.boltpack", b"unsupported", b"version", b"schema")
+    subjects = (b"user_utils: install pack", b"user_utils: inspect pack", b"peerstep.boltpack",
+                b"bundle.json", b"not_a_pack", b"user_utils: preview pack")
+    kinds += (b"inspect pack", b"install pack", b"preview pack", b"unpack",
+              b"blocked", b"outside", b"canonical", b"denied", b"open", b"extract",
+              b"failed", b"validation", b"deserialize", b"wrong", b"json", b"path")
     return sorted({key.decode() for line in output.lower().splitlines()
-                   if b"user_utils: install pack" in line for key in kinds if key in line})
+                   if any(subject in line for subject in subjects) for key in kinds if key in line})
 
 
 def install():
