@@ -114,6 +114,14 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     mkdir -m700 "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR"
     cp /test/peerstep.boltpack .
     test -w /evidence
+    # Extracted packages do not run the update-alternatives scripts.
+    # Use the reference BLAS and LAPACK libraries from the signed archives.
+    libs=/usr/lib/x86_64-linux-gnu
+    test -r "$libs/blas/libblas.so.3"
+    test -r "$libs/lapack/liblapack.so.3"
+    export LD_LIBRARY_PATH="$libs/blas:$libs/lapack"
+    ffmpeg -version > /dev/null
+    ffprobe -version > /dev/null
     test -x /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
     python3 -I -c "import ssl; assert ssl.create_default_context().get_ca_certs()"
     export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 OMP_THREAD_LIMIT=1
