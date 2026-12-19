@@ -1,0 +1,31 @@
+name: Peerstep Linux integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: github.repository == 'QZIRAN/peerstep-boltex' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Get public source at the requested revision
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 "https://codeload.github.com/QZIRAN/peerstep-boltex/tar.gz/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+      - name: Build, verify and test Peerstep on an isolated X display
+        run: |
+          env -i PATH="$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 CI=1 \
+            PEERSTEP_DIR="$RUNNER_TEMP/peerstep" bash ci/desktop.sh
+      - name: Retain only application test diagnostics for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peerstep-integration
+          path: |
+            evidence/step-*.png
+            evidence/interaction.mp4
+          retention-days: 1
+          if-no-files-found: ignore
+          compression-level: 0

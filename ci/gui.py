@@ -1,0 +1,268 @@
+"""Short, unattended Peerstep integration test on a fresh job-local display."""
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess as sp
+import sys
+from time import monotonic, sleep
+
+ROOT = Path.cwd()
+OUT = Path(os.environ["PEERSTEP_EVIDENCE"])
+assert ROOT == Path(os.environ["PEERSTEP_DIR"]) and os.environ["CI"] == "1"
+assert os.environ["DISPLAY"].startswith(":") and Path.home() == ROOT / "home"
+assert Path(os.environ["XAUTHORITY"]).is_relative_to(ROOT)
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("GdkX11", "3.0")
+from gi.repository import Gdk, GdkX11, Gtk
+
+
+def drag_source():
+    # A single file icon. GTK delivers a normal text/uri-list drop.
+    win = Gtk.Window(title="Package file")
+    win.set_decorated(False)
+    win.set_accept_focus(False)
+    win.set_default_size(138, 65)
+    win.move(8, 55)
+    box = Gtk.EventBox()
+    box.add(Gtk.Label(label="peerstep.boltpack"))
+    box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
+                        [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+    uri = (ROOT / "peerstep.boltpack").as_uri()
+    box.connect("drag-data-get", lambda w, c, data, info, t: data.set_uris([uri]))
+    win.add(box)
+    win.show_all()
+    Gtk.main()
+
+
+def x(*args, optional=False):
+    return sp.run(["xdotool", *map(str, args)], check=not optional,
+                  text=True, stdout=sp.PIPE, timeout=5).stdout.strip()
+
+
+def window():
+    # Only windows of the signed application launched in our process group.
+    found = []
+    for wid in x("search", "--onlyvisible", "--name", ".*", optional=True).split():
+        pid = x("getwindowpid", wid, optional=True)
+        if not pid.isdigit():
+            continue
+        try:
+            if os.getpgid(int(pid)) != app.pid:
+                continue
+        except ProcessLookupError:
+            continue
+        info = x("getwindowgeometry", "--shell", wid, optional=True)
+        geo = dict(re.findall(r"(\w+)=(\d+)", info))
+        w, h = int(geo.get("WIDTH", 0)), int(geo.get("HEIGHT", 0))
+        if w >= 300 and h >= 48:
+            found.append((w*h, wid))
+    if not found:
+        return None
+    active = x("getactivewindow", optional=True)
+    return active if any(wid == active for _, wid in found) else max(found)[1]
+
+
+def wait_window(seconds):
+    limit = monotonic() + seconds
+    while monotonic() < limit:
+        wid = window()
+        if wid:
+            return wid
+        sleep(0.7)
+    raise RuntimeError("No visible Boltex window")
+
+
+def observe(label, wid=None):
+    wid = wid or wait_window(5)
+    if window() != wid:
+        raise RuntimeError("Unexpected focus change")
+    native = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), int(wid))
+    width, height = native.get_width(), native.get_height()
+    buf = Gdk.pixbuf_get_from_window(native, 0, 0, width, height)
+    if buf is None:
+        raise RuntimeError("Unable to read application window")
+    image = OUT / ("step-" + label + ".png")
+    buf.savev(str(image), "png", [], [])
+    larger = buf.scale_simple(width*2, height*2, 2)
+    raw = larger.save_to_bufferv("png", [], [])[1]
+    tsv = sp.check_output(["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+                          input=raw, timeout=10, stderr=sp.DEVNULL).decode()
+    words = []
+    for line in tsv.splitlines()[1:]:
+        fields = line.split("\t")
+        if len(fields) == 12 and fields[11].strip():
+            a, b, w, h = map(int, fields[6:10])
+            words.append((fields[11].strip().lower(), (2*a+w)//4, (2*b+h)//4))
+    print(label, width, height, len(words), "visible words")
+    return wid, words
+
+
+def text(words):
+    return " ".join(w[0] for w in words)
+
+
+def click(state, labels):
+    wid, words = state
+    if wid != window():
+        return False
+    for match in labels:
+        for word, px, py in reversed(words):
+            if word.strip(".,:!()") == match:
+                x("mousemove", "--window", wid, px, py, "click", 1)
+                sleep(1.3)
+                return True
+    return False
+
+
+def key(*keys):
+    if not window():
+        raise RuntimeError("No application window for input")
+    x("key", "--clearmodifiers", *keys)
+
+
+def query(shortcut):
+    key("ctrl+a")
+    x("type", "--delay", "70", "=peerstep plan " + shortcut)
+    sleep(0.5)
+    key("Return")
+    sleep(2.6)
+
+
+def install():
+    sleep(10)
+    if not window():
+        x("key", "alt+space")
+    start = wait_window(22)
+    sleep(3)
+    for i in range(4):
+        state = observe("startup-" + str(i))
+        words = text(state[1])
+        if not re.search("welcome|getting started|onboarding|quick tour|choose your", words):
+            break
+        if not click(state, ["skip", "later", "continue", "next"]):
+            break
+    if not window():
+        x("key", "alt+space")
+        sleep(1)
+    wid = wait_window(5)
+    x("windowactivate", wid)
+    icon = sp.Popen([sys.executable, __file__, "drag-source"])
+    try:
+        sleep(1.5)
+        source = x("search", "--onlyvisible", "--name", "^Package file$").splitlines()[-1]
+        x("windowraise", source)
+        x("mousemove", "--window", source, 45, 28, "mousedown", 1)
+        for distance in [12, 24, 40, 65, 90]:
+            x("mousemove_relative", distance, 0)
+            sleep(0.12)
+        x("mousemove", "--window", wid, 250, 36)
+        sleep(0.55)
+        x("mousemove_relative", 10, 2)
+        sleep(0.5)
+        x("mouseup", 1)
+        sleep(2)
+    finally:
+        icon.terminate()
+    state = observe("drop")
+    if "peerstep" not in text(state[1]) or not click(state, ["install"]):
+        raise RuntimeError("Peerstep installation was not offered")
+    sleep(1)
+    if not window():
+        x("key", "alt+space")
+        sleep(1)
+    state = observe("installed")
+    if "peerstep" in text(state[1]):
+        click(state, ["done", "close"])
+    if not window():
+        x("key", "alt+space")
+        sleep(1)
+    # First-run approval, only for the local Peerstep pack.
+    query("vite")
+    for i in range(4):
+        state = observe("approval-" + str(i))
+        words = text(state[1])
+        if "conflict" in words and "sass" in words:
+            return
+        if "peerstep" not in words:
+            break
+        if re.search("approve|accept|permission|review|trust|needs your ok", words):
+            if not click(state, ["approve", "accept", "review"]):
+                key("Return")
+            sleep(1)
+        else:
+            query("vite")
+    raise RuntimeError("Could not confirm the first live result")
+
+
+def exercise():
+    wid, words = observe("baseline")
+    if "sass" not in text(words) or "conflict" not in text(words):
+        raise RuntimeError("Missing Vite conflict")
+    filename = ROOT / "test.mp4"
+    recorder = sp.Popen(["ffmpeg", "-loglevel", "error", "-nostdin", "-f", "x11grab", "-framerate", "20",
+                         "-window_id", wid, "-i", os.environ["DISPLAY"], "-an", "-c:v", "libx264",
+                         "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv444p", str(filename)])
+    try:
+        sleep(2)
+        query("vite")
+        first = text(observe("vite", wid)[1])
+        if not ("sass" in first and "conflict" in first and "node" in first):
+            raise RuntimeError("Vite pin results missing")
+        key("Down", "Down")
+        sleep(2)
+        observe("detail", wid)
+        query("react")
+        second = text(observe("react", wid)[1])
+        if not ("react" in second and "together" in second and "conflict" in second):
+            raise RuntimeError("React mismatch missing")
+        key("Down")
+        sleep(1.5)
+        key("Return")
+        sleep(3)
+        final = text(observe("paired", wid)[1])
+        if "fits" not in final or "together" not in final:
+            raise RuntimeError("React trial result missing")
+        sleep(2)
+    finally:
+        recorder.send_signal(signal.SIGINT)
+        recorder.wait(timeout=10)
+    duration = float(sp.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                      "-of", "csv=p=0", str(filename)]))
+    if not 15 <= duration <= 60:
+        raise RuntimeError("Outside the required duration")
+    filename.rename(OUT / "interaction.mp4")
+    print("Two live GUI queries, paired trial and continuous capture passed", duration)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        drag_source()
+        sys.exit()
+    wm = sp.Popen(["openbox", "--config-file", str(ROOT / "wm.xml")],
+                  stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    sleep(1)
+    started = monotonic()
+    with open("app.log", "wb") as log:
+        app = sp.Popen(["./squashfs-root/AppRun"], stdout=log, stderr=log, start_new_session=True)
+        try:
+            install()
+            exercise()
+            elapsed = monotonic() - started
+            if elapsed >= 120:
+                raise RuntimeError("Two-minute target missed")
+            print("Launch through trial", round(elapsed, 2), "s")
+        finally:
+            print("Application exit at end of test:", app.poll())
+            if app.poll() is not None:
+                # Only categories, never application logs or environment contents.
+                message = Path("app.log").read_bytes()[:100000].lower()
+                for hint in ["cannot open display", "error while loading shared libraries",
+                             "sandbox", "permission denied", "segmentation fault", "not found", "panic"]:
+                    if hint.encode() in message:
+                        print("Startup diagnostic:", hint)
+            if app.poll() is None:
+                os.killpg(app.pid, signal.SIGTERM)
+            wm.terminate()
