@@ -17,8 +17,7 @@ assert Path(os.environ["XAUTHORITY"]).is_relative_to(ROOT)
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gdk, GdkPixbuf, Gtk
+from gi.repository import Gdk, Gtk
 
 
 def empty_session_keyring():
@@ -112,9 +111,13 @@ def observe(label, wid=None):
     sp.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "x11grab", "-framerate", "10",
             "-window_id", wid, "-video_size", f"{width}x{height}", "-i", os.environ["DISPLAY"],
             "-frames:v", "1", "-threads", "1", "-y", str(image)], check=True, timeout=6)
-    buf = GdkPixbuf.Pixbuf.new_from_file(str(image))
-    larger = buf.scale_simple(width*2, height*2, 2)
-    raw = larger.save_to_bufferv("png", [], [])[1]
+    # Read the PNG directly with libavcodec. The extracted GTK packages
+    # have no post-install loader cache. Only the OCR input is enlarged.
+    raw = sp.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", str(image),
+                           "-s", f"{width*2}x{height*2}", "-threads", "1",
+                           "-c:v", "png", "-f", "image2pipe", "-"], timeout=6)
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        raise RuntimeError("No PNG data for text recognition")
     tsv = sp.check_output(["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
                           input=raw, timeout=10, stderr=sp.DEVNULL).decode()
     words = []
