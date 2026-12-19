@@ -191,6 +191,65 @@ def tour_controls(words, width, height):
     return None
 
 
+def drop_file(wid, px, py, label):
+    x("windowactivate", wid)
+    icon = sp.Popen([sys.executable, "-u", __file__, "drag-source"])
+    try:
+        sleep(1.5)
+        source = x("search", "--onlyvisible", "--name", "^Package file$").splitlines()[-1]
+        x("windowraise", source)
+        x("mousemove", "--window", source, 45, 28, "mousedown", 1)
+        for distance in [12, 24, 40, 65, 90]:
+            x("mousemove_relative", distance, 0)
+            sleep(0.12)
+        x("mousemove", "--window", wid, px, py)
+        sleep(0.55)
+        x("mousemove_relative", 10, 2)
+        sleep(0.5)
+        x("mouseup", 1)
+        sleep(2)
+    finally:
+        icon.terminate()
+    return observe(label)
+
+
+def offers_install(words):
+    return ("peerstep" in words and "install" in words
+            and "search everywhere" not in words and "file:///" not in words)
+
+
+def settings_drop():
+    key("ctrl+comma")
+    sleep(2)
+    state = observe("settings")
+    words = text(state[1])
+    if "settings" not in words and "boltex apps" not in words:
+        geom = x("getwindowgeometry", "--shell", state[0])
+        if "WIDTH=892" not in geom or "search" not in words:
+            raise RuntimeError("No settings entry in the launcher")
+        x("mousemove", "--window", state[0], 863, 126, "click", 1)
+        sleep(1)
+        if not click(observe("menu"), ["settings", "preferences"]):
+            raise RuntimeError("Settings menu unavailable")
+        sleep(1)
+        state = observe("preferences")
+    if "apps on this device" not in text(state[1]):
+        # Only navigate to the public Boltex Apps settings, never Admin.
+        selected = False
+        for i, (word, px, py) in enumerate(state[1]):
+            if word == "apps" and i and state[1][i-1][0] in ("boltex", "bolt"):
+                x("mousemove", "--window", state[0], px, py, "click", 1)
+                selected = True
+                break
+        if not selected:
+            raise RuntimeError("Boltex Apps is not visible in settings")
+        sleep(1.5)
+        state = observe("apps")
+    if not re.search("apps on this device|boltpack|drop.*pack", text(state[1])):
+        raise RuntimeError("The personal pack import area is unavailable")
+    return drop_file(state[0], 580, 325, "settings-drop")
+
+
 def install():
     state = startup()
     for i in range(4):
@@ -223,25 +282,14 @@ def install():
     if "keychain" in words or "reaching boltex" in words:
         raise RuntimeError("Startup panel still open")
     bar_y = next((py for word, px, py in state[1] if 70 < py < 175 and word == "search"), 125)
-    icon = sp.Popen([sys.executable, "-u", __file__, "drag-source"])
-    try:
-        sleep(1.5)
-        source = x("search", "--onlyvisible", "--name", "^Package file$").splitlines()[-1]
-        x("windowraise", source)
-        x("mousemove", "--window", source, 45, 28, "mousedown", 1)
-        for distance in [12, 24, 40, 65, 90]:
-            x("mousemove_relative", distance, 0)
-            sleep(0.12)
-        x("mousemove", "--window", wid, 250, bar_y)
-        sleep(0.55)
-        x("mousemove_relative", 10, 2)
-        sleep(0.5)
-        x("mouseup", 1)
-        sleep(2)
-    finally:
-        icon.terminate()
-    state = observe("drop")
-    if "peerstep" not in text(state[1]) or not click(state, ["install"]):
+    # The text entry consumes URI drops as search queries on Linux.
+    state = drop_file(wid, 400, 360, "drop")
+    if not offers_install(text(state[1])):
+        if "search everywhere" in text(state[1]):
+            key("ctrl+a", "BackSpace")
+            sleep(0.6)
+        state = settings_drop()
+    if not offers_install(text(state[1])) or not click(state, ["install"]):
         raise RuntimeError("Peerstep installation was not offered")
     sleep(1)
     if not window():
