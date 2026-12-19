@@ -103,8 +103,13 @@ def observe(label, wid=None):
     wid = wid or wait_window(5)
     if window() != wid:
         raise RuntimeError("Unexpected focus change")
+    # Boltex resizes the same X11 window from a compact bar to a full panel.
+    # Drain size notifications and use current X geometry for the screenshot.
+    while Gtk.events_pending():
+        Gtk.main_iteration_do(False)
     native = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), int(wid))
-    width, height = native.get_width(), native.get_height()
+    geom = dict(re.findall(r"(\w+)=(\d+)", x("getwindowgeometry", "--shell", wid)))
+    width, height = int(geom["WIDTH"]), int(geom["HEIGHT"])
     buf = Gdk.pixbuf_get_from_window(native, 0, 0, width, height)
     if buf is None:
         raise RuntimeError("Unable to read application window")
@@ -245,10 +250,33 @@ def pair_position(words, left, right):
     return None
 
 
-def settings_drop():
+def stable_settings(label):
     key("ctrl+comma")
-    sleep(2)
-    state = observe("settings")
+    sleep(4)
+    previous = None
+    for _ in range(6):
+        wid = wait_window(3)
+        geom = x("getwindowgeometry", "--shell", wid)
+        if previous == geom:
+            return observe(label, wid)
+        previous = geom
+        sleep(0.6)
+    raise RuntimeError("Settings animation did not settle")
+
+
+def rail_point(words):
+    # Anchor the hover to the keyboard row in the two observed desktop layouts.
+    for word, px, py in words:
+        if word.strip(":") == "keyboard" and 140 < py < 480:
+            if 100 <= px <= 155:
+                return 26, py + 89
+            if 166 <= px <= 235:
+                return 92, py + 122
+    return None
+
+
+def settings_drop():
+    state = stable_settings("settings")
     words = text(state[1])
     if not re.search("settings|boltex apps|sections|personalization|desktop app", words):
         geom = x("getwindowgeometry", "--shell", state[0])
@@ -261,8 +289,20 @@ def settings_drop():
         sleep(1)
         state = observe("preferences")
     if "apps on this device" not in text(state[1]):
-        opened = click(state, ["sections"])
-        if not opened:
+        # Hover first to identify the package icon without changing settings.
+        hover = rail_point(state[1])
+        rail = False
+        if hover:
+            x("mousemove", "--window", state[0], *hover)
+            sleep(1.1)
+            tip = observe("rail")
+            if pair_position(tip[1], {"boltex", "bolt", "user"}, "apps"):
+                x("click", 1)
+                sleep(1.5)
+                state = observe("rail-apps")
+                rail = True
+        opened = not rail and click(state, ["sections"])
+        if not rail and not opened:
             # On the compact settings screen, use the observed button
             # next to Back only when the settings row is firmly located.
             point = next(((192, py) for word, px, py in state[1]
@@ -273,6 +313,10 @@ def settings_drop():
                 opened = True
         if opened:
             state = observe("sections")
+            if "search everything" in text(state[1]) and "settings" not in text(state[1]):
+                state = stable_settings("reopened")
+                if click(state, ["sections"]):
+                    state = observe("section-list")
         # The narrow Linux layout uses a vertical icon rail. Use labelled
         # sections or their tooltips rather than a guessed position.
         target = pair_position(state[1], {"boltex", "bolt", "user"}, "apps")
@@ -280,11 +324,12 @@ def settings_drop():
             known = [p for word, *p in state[1] if word == "apps" and p[0] < 380]
             if len(known) == 1:
                 target = known[0]
-        if not target:
-            raise RuntimeError("Boltex Apps section unavailable")
-        x("mousemove", "--window", state[0], *target, "click", 1)
-        sleep(1.5)
-        state = observe("apps")
+        if not rail:
+            if not target:
+                raise RuntimeError("Boltex Apps section unavailable")
+            x("mousemove", "--window", state[0], *target, "click", 1)
+            sleep(1.5)
+            state = observe("apps")
     if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
     point = next(((x0, y0) for word, x0, y0 in state[1]
