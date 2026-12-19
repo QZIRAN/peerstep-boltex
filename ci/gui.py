@@ -632,9 +632,12 @@ if __name__ == "__main__":
     sleep(1)
     started = monotonic()
     with open("app.log", "wb") as log:
-        executable = Path(os.environ["PEERSTEP_APP"]).resolve(strict=True)
-        assert executable == Path("/usr/bin/bolt") and os.getuid() == 1000
-        app = sp.Popen([str(executable)], stdout=log, stderr=log, start_new_session=True)
+        executable = Path(os.environ["PEERSTEP_APP"])
+        appdir = ROOT / "squashfs-root"
+        assert executable == appdir / "AppRun" and os.getuid() == 1000
+        assert executable.resolve(strict=True).is_relative_to(appdir)
+        env = dict(os.environ, APPDIR=str(appdir), APPIMAGE="/test/Boltex.AppImage")
+        app = sp.Popen([str(executable)], stdout=log, stderr=log, env=env, start_new_session=True)
         try:
             install()
             exercise()

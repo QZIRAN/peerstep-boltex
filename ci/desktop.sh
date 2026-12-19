@@ -65,7 +65,7 @@ fi
 mkdir -p deps/etc/ssl/certs
 cat deps/usr/share/ca-certificates/mozilla/*.crt > deps/etc/ssl/certs/ca-certificates.crt
 base=https://github.com/SparcleHQ/sparcle.app/releases/download/v1.0.5
-file=Bolt-Enterprise-1.0.5-x86_64-unknown-linux-gnu.deb
+file=Bolt-Enterprise-1.0.5-x86_64-unknown-linux-gnu.AppImage
 for f in SHA256SUMS SHA256SUMS.minisig; do curl -fsSL --retry 2 -o "$f" "$base/$f"; done
 # Current manifest key from https://sparcle.app/trust/verify-download/
 LD_LIBRARY_PATH="$lib" minisign -Vm SHA256SUMS -P 'RWQBt+ogkSEKs9EHr6yPmogrPedM92bneMQlz4SZS2bpSfzhABNpJ7vk'
@@ -73,19 +73,13 @@ awk -v f="$file" '$2==f || $2=="*"f {print $1 "  " f}' SHA256SUMS > chosen.sha
 [[ $(wc -l < chosen.sha) == 1 ]]
 curl -fsSL --retry 2 -o "$file" "$base/$file"
 sha256sum -c chosen.sha
-echo "7f4f9ae0a34fa4b8a52872906e67c48c014c2e1bf50a56381352ef737bbd188c  $file" | sha256sum -c -
-# Extract the signed payload without invoking maintainer scripts or installing.
-dpkg-deb -x "$file" desktop
-launch=$(awk -F= '/^Exec=/{print $2; exit}' desktop/usr/share/applications/*.desktop)
-binary=$(basename "${launch%% *}" | tr -d '"')
-if ! [[ $binary =~ ^[a-zA-Z0-9._-]+$ && -x desktop/usr/bin/$binary ]]; then
-  echo "Desktop launcher not found in the signed package"
-  find desktop/usr/bin -maxdepth 1 -type f -printf '%f\n'
-  exit 1
-fi
+echo "e651bd9d70360d01adb5d4b8ad713fa5d003279236f12e82f894297ce7e0c6cf  $file" | sha256sum -c -
+# Keep the verified payload intact. Extract only in the non-root container.
+cp "$file" Boltex.AppImage
+chmod 0555 Boltex.AppImage
 )
 test -x deps/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
-test -x desktop/usr/bin/bolt
+test -x Boltex.AppImage
 # Some Ubuntu archives still have top-level lib/ or bin/ entries.
 # Preserve the base image's usr-merge symlinks and overlay only real paths.
 for sub in lib lib64 bin sbin; do
@@ -98,14 +92,14 @@ test -x deps/usr/bin/Xvfb
 test -x deps/usr/bin/python3 || test -L deps/usr/bin/python3
 test -s deps/etc/ssl/certs/ca-certificates.crt
 mkdir build
-mv deps desktop build/
+mv deps Boltex.AppImage build/
 cp "$root/ci/gui.py" peerstep.boltpack peerstep.sha256 build/
 chmod 644 build/peerstep.boltpack
 cat > build/Dockerfile <<DOCKER
 FROM $image
 COPY deps/usr/ /usr/
 COPY deps/etc/ /etc/
-COPY desktop/usr/ /usr/
+COPY Boltex.AppImage /test/
 COPY gui.py peerstep.boltpack peerstep.sha256 /test/
 USER 1000
 DOCKER
@@ -118,7 +112,7 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
   --tmpfs /tmp:rw,nosuid,nodev,size=1800m --volume "$root/evidence:/evidence:rw" \
   peerstep-check:local bash -euc '
     export LANG=C.UTF-8 CI=1 PEERSTEP_DIR=/tmp/peerstep PEERSTEP_EVIDENCE=/evidence
-    export PEERSTEP_APP=/usr/bin/bolt NO_AT_BRIDGE=1
+    export NO_AT_BRIDGE=1
     mkdir -m700 "$PEERSTEP_DIR"
     cd "$PEERSTEP_DIR"
     export HOME=$PWD/home TMPDIR=$PWD/tmp XDG_RUNTIME_DIR=$PWD/runtime
@@ -143,6 +137,9 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     touch -a -d "yesterday" peerstep.boltpack
     cd "$PEERSTEP_DIR"
     test -w /evidence
+    /test/Boltex.AppImage --appimage-extract > /dev/null
+    test -x "$PWD/squashfs-root/AppRun"
+    export PEERSTEP_APP="$PWD/squashfs-root/AppRun"
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.
     libs=/usr/lib/x86_64-linux-gnu
