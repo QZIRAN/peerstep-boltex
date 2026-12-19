@@ -2,7 +2,9 @@
 
 Should CI change first, or must two packages move together? Ask this personal Boltex app before you change a lockfile. Each comparison reads two release manifests directly from the public npm registry. You provide the versions. Peerstep never opens your checkout.
 
-## Try it in Boltex
+**Linux test status.** The official 1.0.5 desktop in the [isolated Ubuntu test](https://github.com/QZIRAN/peerstep-boltex/actions/runs/50510234776) rejected the personal pack at import with `not_a_pack`. The official CLI and both archive readers validated the file before selection. No successful desktop run is claimed. The CLI-generated listing shows command execution only. The YAML and release notes describe the additional registry requests. Read both before approving.
+
+## Intended workflow in Boltex
 
 Start with a clean desktop running Boltex 1.0.5, personal packs allowed, Python 3.9+ on PATH (`python` on Windows, `python3` elsewhere), and HTTPS access to registry.npmjs.org. Read the scripts before approving any personal pack.
 
@@ -49,7 +51,8 @@ node ../peerstep-tools/toolkit/bin/bolt-apps.mjs lint peerstep --personal
 node ../peerstep-tools/toolkit/bin/bolt-apps.mjs check peerstep
 node ../peerstep-tools/toolkit/bin/bolt-apps.mjs verify peerstep
 node ../peerstep-tools/toolkit/bin/bolt-apps.mjs keygen --out ../peerstep-private.pem
-node ../peerstep-tools/toolkit/bin/bolt-apps.mjs pack peerstep --personal --key ../peerstep-private.pem --out peerstep.boltpack
+node ../peerstep-tools/toolkit/bin/bolt-apps.mjs pack peerstep --personal --notes "Runs Python and sends the public package name and two releases to registry.npmjs.org via HTTPS GET. Node and peer pins stay local." --key ../peerstep-private.pem --out peerstep.boltpack
+node ../peerstep-tools/toolkit/bin/bolt-apps.mjs verify peerstep.boltpack
 python -I -B test_plan.py
 python -I -B test_live.py
 ```

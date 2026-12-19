@@ -474,6 +474,27 @@ def settings_import():
     return result
 
 
+def schema_findings(output):
+    # Return only structured public schema errors. Never include log text,
+    # paths, values, environment variables or account data in job output.
+    found = set()
+    for line in output.lower().splitlines():
+        if b"bundle.json" not in line and b"peerstep.boltpack" not in line:
+            continue
+        for kind, field in re.findall(
+                rb"\b(missing|duplicate|unknown) field [`'\"]([a-z][a-z_]{0,39})[`'\"]", line):
+            found.add((kind.decode(), field.decode()))
+        for a, b in re.findall(rb"at line (\d{1,5}) column (\d{1,5})\b", line):
+            found.add(("line-column", (int(a), int(b))))
+        for cause in ("missing field", "invalid type", "missing or invalid", "invalid length",
+                      "unknown variant", "duplicate field", "invalid value", "expected",
+                      "invalid bundle.json", "could not parse", "unexpected end", "not a file",
+                      "failed to read", "archive entry", "not present", "manifest missing"):
+            if cause.encode() in line:
+                found.add(("reason", cause))
+    return sorted(found)
+
+
 def pack_diagnostic(output):
     # Classify only the test app's documented pack-install messages.
     # Never publish log excerpts, arbitrary paths, or data from other events.
@@ -627,12 +648,15 @@ if __name__ == "__main__":
             # only. Never publish the application log or environment contents.
             message = Path("app.log").read_bytes()[:150000].lower()
             print("Pack event classes", pack_diagnostic(message))
+            print("Pack schema diagnostic", schema_findings(message))
             # This private tmpfs started empty. Limit this check to the
             # documented app troubleshooting log in that disposable directory.
             for log_path in ROOT.rglob("bolt-startup.log"):
                 if log_path.resolve().is_relative_to(ROOT) and log_path.is_file():
                     with log_path.open("rb") as stream:
-                        print("Install event classes", pack_diagnostic(stream.read(1000000)))
+                        events = stream.read(1000000)
+                        print("Install event classes", pack_diagnostic(events))
+                        print("Install schema diagnostic", schema_findings(events))
             for hint in ["cannot open display", "error while loading shared libraries",
                          "sandbox", "permission denied", "segmentation fault", "not found", "panic",
                          "gbm buffer", "egl", "dmabuf", "webprocess", "networkprocess",

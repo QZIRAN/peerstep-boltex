@@ -16,7 +16,8 @@ node "$cli" lint "$app" --personal
 node "$cli" check "$app"
 node "$cli" verify "$app"
 node "$cli" keygen --out signer.pem >/dev/null
-node "$cli" pack "$app" --personal --key signer.pem --out peerstep.boltpack
+notes="Runs Python and sends the public package name and two releases to registry.npmjs.org via HTTPS GET. Node and peer pins stay local."
+node "$cli" pack "$app" --personal --notes "$notes" --key signer.pem --out peerstep.boltpack
 rm -- signer.pem
 node "$cli" verify peerstep.boltpack
 sha256sum peerstep.boltpack > peerstep.sha256
