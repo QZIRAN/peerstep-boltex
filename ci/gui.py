@@ -15,6 +15,7 @@ assert Path(os.environ["XAUTHORITY"]).is_relative_to(ROOT)
 
 import gi
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 from gi.repository import Gdk, GdkX11, Gtk
 
@@ -141,7 +142,7 @@ def content_ready(words):
 def startup():
     sleep(8)
     if not window():
-        x("key", "alt+space")
+        x("key", "ctrl+alt+space")
     wait_window(22)
     for attempt in range(6):
         sleep(3)
@@ -150,7 +151,7 @@ def startup():
             return state
         if attempt == 2:
             # The Linux launcher has its own shortcut and may be a separate window.
-            x("key", "alt+space")
+            x("key", "ctrl+alt+space")
             wait_window(5)
     raise RuntimeError("No rendered application content. Import was not attempted.")
 
@@ -167,7 +168,7 @@ def install():
             break
         state = observe("welcome-" + str(i))
     if not window():
-        x("key", "alt+space")
+        x("key", "ctrl+alt+space")
         sleep(1)
     wid = wait_window(5)
     x("windowactivate", wid)
@@ -193,13 +194,13 @@ def install():
         raise RuntimeError("Peerstep installation was not offered")
     sleep(1)
     if not window():
-        x("key", "alt+space")
+        x("key", "ctrl+alt+space")
         sleep(1)
     state = observe("installed")
     if "peerstep" in text(state[1]):
         click(state, ["done", "close"])
     if not window():
-        x("key", "alt+space")
+        x("key", "ctrl+alt+space")
         sleep(1)
     # First-run approval, only for the local Peerstep pack.
     query("vite")
@@ -268,7 +269,9 @@ if __name__ == "__main__":
     sleep(1)
     started = monotonic()
     with open("app.log", "wb") as log:
-        app = sp.Popen(["./squashfs-root/AppRun"], stdout=log, stderr=log, start_new_session=True)
+        executable = Path(os.environ["PEERSTEP_APP"]).resolve(strict=True)
+        assert executable.parent == ROOT / "desktop/usr/bin"
+        app = sp.Popen([str(executable)], stdout=log, stderr=log, start_new_session=True)
         try:
             install()
             exercise()
@@ -287,6 +290,20 @@ if __name__ == "__main__":
                          "bwrap", "failed to load", "webkit", "schema", "dbus", "gdk-warning"]:
                 if hint.encode() in message:
                     print("Startup diagnostic:", hint)
+            for line in message.splitlines():
+                if not re.search(rb"error|failed|not found|critical|cannot|denied|no such file", line):
+                    continue
+                # Fixed public diagnostics only. Never print paths or arbitrary log data.
+                terms = ("webprocess", "networkprocess", "dbus", "sandbox", "bwrap",
+                         "permission denied", "no such file", "libegl", "libgl", "swrast",
+                         "display", "spawn", "webkit", "gtk", "symbol lookup", "egl",
+                         "graphics", "glx", "crash", "failed", "not found", "opengl",
+                         "cannot open shared object file", "library", "schema", "settings",
+                         "ssl", "tls", "certificate", "fatal", "wayland", "appimage",
+                         "resource", "compositing", "render", "connection refused")
+                tags = [term for term in terms if term.encode() in line]
+                if len(tags) >= 2:
+                    print("Diagnostic categories:", ", ".join(tags))
             if app.poll() is None:
                 os.killpg(app.pid, signal.SIGTERM)
             wm.terminate()
