@@ -54,6 +54,9 @@ def drag_source():
         data.set_uris([uri])
         print("GTK drop target requested the Peerstep package URI")
     box.connect("drag-data-get", deliver)
+    box.connect("drag-begin", lambda *a: print("GTK file drag started"))
+    box.connect("drag-end", lambda *a: print("GTK file drag ended"))
+    box.connect("drag-failed", lambda w, c, r: print("GTK file drag failed", int(r)) or False)
     win.add(box)
     win.show_all()
     Gtk.main()
@@ -249,10 +252,10 @@ def drop_file(wid, px, py, label):
         for distance in [12, 24, 40, 65, 90]:
             x("mousemove_relative", distance, 0)
             sleep(0.12)
-        x("mousemove", "--window", wid, px, py)
+        for dx in range(-60, 1, 10):
+            x("mousemove", "--window", wid, px + dx, py)
+            sleep(0.12)
         sleep(0.55)
-        x("mousemove_relative", 10, 2)
-        sleep(0.5)
         x("mouseup", 1)
         sleep(2)
     finally:
@@ -319,6 +322,31 @@ def rail_point(words):
             if 166 <= px <= 235:
                 return 92, py + 122
     return None
+
+
+def device_header(words):
+    for word, px, py in words:
+        if word != "apps" or px < 140 or py < 250:
+            continue
+        row = {v for v, x0, y0 in words if 0 < x0-px < 170 and abs(y0-py) < 10}
+        if {"on", "this", "device"} <= row:
+            return px, py
+    return None
+
+
+def expand_device(state):
+    # Collapse only the gallery header, never an Add or Share button.
+    if "gallery" in text(state[1]) and "approved" in text(state[1]):
+        header = [(v, px, py) for v, px, py in state[1]
+                  if v == "gallery" and 145 < px < 455 and 290 < py < 340]
+        if click((state[0], header), ["gallery"]):
+            state = observe("gallery-folded")
+    point = device_header(state[1])
+    if point and window() == state[0]:
+        x("mousemove", "--window", state[0], *point, "click", 1)
+        sleep(1.1)
+        state = observe("personal-apps")
+    return state
 
 
 def settings_drop():
@@ -393,9 +421,13 @@ def settings_drop():
             state = observe("apps")
     if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
-    # Only the toolbar above the gallery may be used for importing.
+    state = expand_device(state)
+    header = device_header(state[1])
+    # Only look for a file selector above the gallery or within the
+    # explicitly identified personal-app section.
     toolbar = [(word, px, py) for word, px, py in state[1]
-               if 130 <= py < 290 and px > 330]
+               if (130 <= py < 290 and px > 330)
+               or (header and py > header[1]+15 and px > header[0]-40)]
     if click((state[0], toolbar), ["import", "browse", "choose"]):
         chooser = observe("file-picker")
         if "boltpack" in text(chooser[1]) and not offers_install(text(chooser[1])):
@@ -409,7 +441,8 @@ def settings_drop():
             return observe("file-review")
         return chooser
     point = next(((x0, y0) for word, x0, y0 in state[1]
-                  if word == "drop" and y0 > 165 and x0 > 90), (690, 225))
+                  if word == "drop" and y0 > 165 and x0 > 290),
+                 (725, min(header[1]+98, 840)) if header else (690, 225))
     review = drop_file(state[0], *point, "settings-drop")
     if "back to settings" in text(review[1]) and not offers_install(text(review[1])):
         key("Escape")
