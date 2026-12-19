@@ -38,7 +38,7 @@ def x(*args, optional=False):
                   timeout=5).stdout.strip()
 
 
-def window():
+def visible_windows():
     # Only windows of the signed application launched in our process group.
     found = []
     for wid in x("search", "--onlyvisible", "--name", ".*", optional=True).split():
@@ -54,11 +54,28 @@ def window():
         geo = dict(re.findall(r"(\w+)=(\d+)", info))
         w, h = int(geo.get("WIDTH", 0)), int(geo.get("HEIGHT", 0))
         if w >= 300 and h >= 48:
-            found.append((w*h, wid))
+            found.append((w*h, wid, w, h))
+    return found
+
+
+def window():
+    found = visible_windows()
     if not found:
         return None
     active = x("getactivewindow", optional=True)
-    return active if any(wid == active for _, wid in found) else max(found)[1]
+    return active if any(wid == active for _, wid, _, _ in found) else max(found)[1]
+
+
+def focus_existing_launcher(current, windows):
+    # An already visible first-run launcher can be behind the welcome
+    # carousel. Never dismiss the latter or send input to login controls.
+    candidates = [wid for _, wid, w, h in windows
+                  if wid != current and (w, h) == (892, 720)]
+    if len(candidates) != 1:
+        return False
+    x("windowactivate", candidates[0])
+    sleep(0.7)
+    return window() == candidates[0]
 
 
 def wait_window(seconds):
@@ -194,6 +211,15 @@ def startup():
         width = int(re.search(r"WIDTH=(\d+)", geometry).group(1))
         if content_ready(state[1]) and launcher_ready(state[1], width):
             return state
+        if width == 1440 and "sign in with" in text(state[1]) and attempt >= 1:
+            windows = visible_windows()
+            print("Visible application sizes", [(w, h) for _, _, w, h in windows])
+            if focus_existing_launcher(state[0], windows):
+                foreground = observe("foreground-launcher")
+                if launcher_ready(foreground[1], 892):
+                    return foreground
+            if attempt >= 3:
+                break
         print("Waiting for the local launcher, no input sent to the welcome window")
     raise RuntimeError("Local launcher unavailable. No sign-in or import attempted.")
 
