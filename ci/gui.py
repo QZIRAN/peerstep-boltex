@@ -196,6 +196,7 @@ def startup():
     sleep(8)
     restored = False
     summoned = False
+    reloaded = False
     for attempt in range(10):
         sleep(3)
         if not window():
@@ -213,6 +214,19 @@ def startup():
         width = int(re.search(r"WIDTH=(\d+)", geometry).group(1))
         if content_ready(state[1]) and launcher_ready(state[1], width):
             return state
+        # Reload only on the explicit first-run recovery screen, at most once.
+        if width == 1440 and "HEIGHT=816" in geometry.splitlines():
+            words = text(state[1])
+            if "trouble starting" in words and "cache" in words and "reload" in words:
+                if reloaded:
+                    raise RuntimeError("Startup recovery failed after a single Reload Boltex")
+                button = [(v, a, b) for v, a, b in state[1]
+                          if 645 < a < 790 and 450 < b < 497]
+                if not click((state[0], button), ["reload", "boltex"]):
+                    raise RuntimeError("No identifiable application recovery button")
+                reloaded = True
+                sleep(3)
+                continue
         # OCR can split or omit the sign-in button. Use only the observed
         # welcome geometry for this check, independent of button text.
         if width == 1440 and "HEIGHT=816" in geometry.splitlines() and attempt >= 1:
