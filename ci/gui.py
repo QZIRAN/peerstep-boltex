@@ -212,7 +212,9 @@ def startup():
         width = int(re.search(r"WIDTH=(\d+)", geometry).group(1))
         if content_ready(state[1]) and launcher_ready(state[1], width):
             return state
-        if width == 1440 and "sign in with" in text(state[1]) and attempt >= 1:
+        # OCR can split or omit the sign-in button. Use only the observed
+        # welcome geometry for this check, independent of button text.
+        if width == 1440 and "HEIGHT=816" in geometry.splitlines() and attempt >= 1:
             windows = visible_windows()
             print("Visible application sizes", [(w, h) for _, _, w, h in windows])
             if focus_existing_launcher(state[0], windows):
