@@ -1,4 +1,5 @@
 """Short, unattended Peerstep integration test on a fresh job-local display."""
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -336,6 +337,19 @@ def pack_button(words):
     return None
 
 
+def verified_button(rgb):
+    # A second check when sparse OCR joins adjacent labels. Match the
+    # complete label and icon in two observed sidebar positions, not just
+    # a button-shaped area. A layout or text change fails closed.
+    if len(rgb) != 1440*960*3:
+        return None
+    for left in (339, 504):
+        sample = b"".join(rgb[(1440*y+left)*3:(1440*y+left+144)*3] for y in range(610, 632))
+        if sha256(sample).hexdigest() == "320d212471a33bd11f925abd3faca4b38189358de8fbbae33dbafaabb89c0fe6":
+            return left+72, 621
+    return None
+
+
 def settings_import():
     state = stable_settings("settings")
     words = text(state[1])
@@ -410,6 +424,12 @@ def settings_import():
         raise RuntimeError("The personal pack import area is unavailable")
     state = expand_device(state)
     point = pack_button(state[1])
+    screenshot = OUT / "step-personal-apps.png"
+    if not point and screenshot.is_file() and visible_size(state[0]) == (1440, 960):
+        rgb = sp.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", str(screenshot),
+                               "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-"],
+                              timeout=6)
+        point = verified_button(rgb)
     if not point or window() != state[0]:
         raise RuntimeError("Local Install a Boltex pack button not found")
     x("mousemove", "--window", state[0], *point, "click", 1)
