@@ -218,12 +218,23 @@ def offers_install(words):
             and "search everywhere" not in words and "file:///" not in words)
 
 
+def pair_position(words, left, right):
+    # Tesseract's sparse mode may report text out of reading order.
+    for first, x1, y1 in words:
+        if first.strip(".,:") not in left:
+            continue
+        for other, x2, y2 in words:
+            if other.strip(".,:") == right and 10 < x2-x1 < 95 and abs(y2-y1) <= 9:
+                return x2, y2
+    return None
+
+
 def settings_drop():
     key("ctrl+comma")
     sleep(2)
     state = observe("settings")
     words = text(state[1])
-    if "settings" not in words and "boltex apps" not in words:
+    if not re.search("settings|boltex apps|sections|personalization|desktop app", words):
         geom = x("getwindowgeometry", "--shell", state[0])
         if "WIDTH=892" not in geom or "search" not in words:
             raise RuntimeError("No settings entry in the launcher")
@@ -234,20 +245,36 @@ def settings_drop():
         sleep(1)
         state = observe("preferences")
     if "apps on this device" not in text(state[1]):
-        # Only navigate to the public Boltex Apps settings, never Admin.
-        selected = False
-        for i, (word, px, py) in enumerate(state[1]):
-            if word == "apps" and i and state[1][i-1][0] in ("boltex", "bolt"):
-                x("mousemove", "--window", state[0], px, py, "click", 1)
-                selected = True
-                break
-        if not selected:
-            raise RuntimeError("Boltex Apps is not visible in settings")
+        if click(state, ["sections"]):
+            state = observe("sections")
+        # The narrow Linux layout uses a vertical icon rail. Use labelled
+        # sections or their tooltips rather than a guessed position.
+        target = pair_position(state[1], {"boltex", "bolt", "user"}, "apps")
+        if not target:
+            known = [p for word, *p in state[1] if word == "apps" and p[0] < 380]
+            if len(known) == 1:
+                target = known[0]
+        if not target:
+            raise RuntimeError("Boltex Apps section unavailable")
+        x("mousemove", "--window", state[0], *target, "click", 1)
         sleep(1.5)
         state = observe("apps")
-    if not re.search("apps on this device|boltpack|drop.*pack", text(state[1])):
+    if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
-    return drop_file(state[0], 580, 325, "settings-drop")
+    point = next(((x0, y0) for word, x0, y0 in state[1]
+                  if word == "drop" and y0 > 165 and x0 > 90), (445, 445))
+    review = drop_file(state[0], *point, "settings-drop")
+    if not offers_install(text(review[1])) and "peerstep" not in text(review[1]):
+        # A file picker, if available, must be scoped to Boltpack import.
+        if "boltpack" in text(review[1]) and click(review, ["browse", "choose", "import"]):
+            chooser = observe("file-picker")
+            if re.search("open|select file|file name", text(chooser[1])):
+                key("ctrl+l")
+                x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
+                key("Return")
+                sleep(2)
+                review = observe("file-review")
+    return review
 
 
 def install():
@@ -282,13 +309,8 @@ def install():
     if "keychain" in words or "reaching boltex" in words:
         raise RuntimeError("Startup panel still open")
     bar_y = next((py for word, px, py in state[1] if 70 < py < 175 and word == "search"), 125)
-    # The text entry consumes URI drops as search queries on Linux.
-    state = drop_file(wid, 400, 360, "drop")
-    if not offers_install(text(state[1])):
-        if "search everywhere" in text(state[1]):
-            key("ctrl+a", "BackSpace")
-            sleep(0.6)
-        state = settings_drop()
+    # Linux 1.0.5 accepts the URI as text on the main launcher.
+    state = settings_drop()
     if not offers_install(text(state[1])) or not click(state, ["install"]):
         raise RuntimeError("Peerstep installation was not offered")
     sleep(1)
@@ -307,6 +329,7 @@ def install():
     # First-run approval, only for the local Peerstep pack.
     launcher = observe("preflight")
     if "search" in text(launcher[1]):
+        bar_y = next((py for word, px, py in launcher[1] if word == "search" and py < 160), bar_y)
         x("mousemove", "--window", launcher[0], 220, bar_y, "click", 1)
     query("vite")
     for i in range(4):
