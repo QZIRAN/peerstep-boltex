@@ -98,7 +98,7 @@ def wait_window(seconds):
     raise RuntimeError("No visible Boltex window")
 
 
-def visible_size(wid):
+def visible_size(wid, still=False):
     # XGetImage requires the entire requested area to fit on the display.
     # The full-size settings view may retain the smaller launcher's origin.
     sw, sh = map(int, x("getdisplaygeometry").split())
@@ -112,6 +112,10 @@ def visible_size(wid):
             raise RuntimeError("Application larger than the isolated display")
         if 0 <= px <= sw-w and 0 <= py <= sh-h:
             return w, h
+        # Allow only the measured two-pixel Openbox border in an OCR
+        # still. The test video must use the complete window.
+        if still and (w, h) == (sw, sh) and (px, py) == (2, 2):
+            return w-2, h-2
         if attempt == 0:
             x("windowmove", wid, 0, 0)
         sleep(0.6)
@@ -125,7 +129,7 @@ def observe(label, wid=None):
     # Boltex resizes the same X11 window from a compact bar to a full panel.
     # Open a fresh capture for this XID. A cached GTK foreign surface
     # can keep the old bounds (892 x 720) after expanding the settings.
-    width, height = visible_size(wid)
+    width, height = visible_size(wid, still=True)
     image = OUT / ("step-" + label + ".png")
     sp.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "x11grab", "-framerate", "10",
             "-window_id", wid, "-video_size", f"{width}x{height}", "-i", os.environ["DISPLAY"],
@@ -496,6 +500,7 @@ def exercise():
     wid, words = observe("baseline")
     if "sass" not in text(words) or "conflict" not in text(words):
         raise RuntimeError("Missing Vite conflict")
+    visible_size(wid)
     filename = ROOT / "test.mp4"
     recorder = sp.Popen(["ffmpeg", "-loglevel", "error", "-nostdin", "-f", "x11grab", "-framerate", "20",
                          "-window_id", wid, "-i", os.environ["DISPLAY"], "-an", "-c:v", "libx264",

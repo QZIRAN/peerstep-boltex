@@ -131,6 +131,7 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     cat > wm.xml <<XML
 <openbox_config xmlns="http://openbox.org/3.4/rc">
   <keyboard/>
+  <theme><keepBorder>no</keepBorder></theme>
   <applications>
     <application class="*"><decor>no</decor></application>
   </applications>
