@@ -5,7 +5,6 @@ import re
 import signal
 import secrets
 import subprocess as sp
-import sys
 from time import monotonic, sleep
 
 ROOT = Path.cwd()
@@ -13,11 +12,6 @@ OUT = Path(os.environ["PEERSTEP_EVIDENCE"])
 assert ROOT == Path(os.environ["PEERSTEP_DIR"]) and os.environ["CI"] == "1"
 assert os.environ["DISPLAY"].startswith(":") and Path.home() == ROOT / "home"
 assert Path(os.environ["XAUTHORITY"]).is_relative_to(ROOT)
-
-import gi
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk
 
 
 def empty_session_keyring():
@@ -36,30 +30,6 @@ def empty_session_keyring():
                              "string:org.freedesktop.secrets"], timeout=5)
     if b"boolean true" not in reply:
         raise RuntimeError("No empty session keyring provider")
-
-
-def drag_source():
-    # A single file icon. GTK delivers a normal text/uri-list drop.
-    win = Gtk.Window(title="Package file")
-    win.set_decorated(False)
-    win.set_accept_focus(False)
-    win.set_default_size(138, 65)
-    win.move(8, 55)
-    box = Gtk.EventBox()
-    box.add(Gtk.Label(label="peerstep.boltpack"))
-    box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
-                        [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
-    uri = (ROOT / "peerstep.boltpack").as_uri()
-    def deliver(widget, context, data, info, timestamp):
-        data.set_uris([uri])
-        print("GTK drop target requested the Peerstep package URI")
-    box.connect("drag-data-get", deliver)
-    box.connect("drag-begin", lambda *a: print("GTK file drag started"))
-    box.connect("drag-end", lambda *a: print("GTK file drag ended"))
-    box.connect("drag-failed", lambda w, c, r: print("GTK file drag failed", int(r)) or False)
-    win.add(box)
-    win.show_all()
-    Gtk.main()
 
 
 def x(*args, optional=False):
@@ -241,28 +211,6 @@ def tour_controls(words, width, height):
     return None
 
 
-def drop_file(wid, px, py, label):
-    x("windowactivate", wid)
-    icon = sp.Popen([sys.executable, "-u", __file__, "drag-source"])
-    try:
-        sleep(1.5)
-        source = x("search", "--onlyvisible", "--name", "^Package file$").splitlines()[-1]
-        x("windowraise", source)
-        x("mousemove", "--window", source, 45, 28, "mousedown", 1)
-        for distance in [12, 24, 40, 65, 90]:
-            x("mousemove_relative", distance, 0)
-            sleep(0.12)
-        for dx in range(-60, 1, 10):
-            x("mousemove", "--window", wid, px + dx, py)
-            sleep(0.12)
-        sleep(0.55)
-        x("mouseup", 1)
-        sleep(2)
-    finally:
-        icon.terminate()
-    return observe(label)
-
-
 def offers_install(words):
     return ("peerstep" in words and "install" in words
             and "search everywhere" not in words and "file:///" not in words)
@@ -349,7 +297,20 @@ def expand_device(state):
     return state
 
 
-def settings_drop():
+def pack_button(words):
+    header = device_header(words)
+    if not header:
+        return None
+    for word, px, py in words:
+        if word != "install" or not 185 < py-header[1] < 290:
+            continue
+        row = {v for v, xx, yy in words if abs(yy-py) < 9 and -135 < xx-px < 125}
+        if {"boltex", "pack", "reload"} <= row:
+            return px, py
+    return None
+
+
+def settings_import():
     state = stable_settings("settings")
     words = text(state[1])
     if settings_screen(words) != "settings":
@@ -422,40 +383,22 @@ def settings_drop():
     if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
     state = expand_device(state)
-    header = device_header(state[1])
-    # Only look for a file selector above the gallery or within the
-    # explicitly identified personal-app section.
-    toolbar = [(word, px, py) for word, px, py in state[1]
-               if (130 <= py < 290 and px > 330)
-               or (header and py > header[1]+15 and px > header[0]-40)]
-    if click((state[0], toolbar), ["import", "browse", "choose"]):
-        chooser = observe("file-picker")
-        if "boltpack" in text(chooser[1]) and not offers_install(text(chooser[1])):
-            if click(chooser, ["browse", "choose"]):
-                chooser = observe("choose-pack")
-        if re.search("open|select file|file name|recently used", text(chooser[1])) and chooser[0] != state[0]:
-            key("ctrl+l")
-            x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
-            key("Return")
-            sleep(2)
-            return observe("file-review")
-        return chooser
-    point = next(((x0, y0) for word, x0, y0 in state[1]
-                  if word == "drop" and y0 > 165 and x0 > 290),
-                 (725, min(header[1]+98, 840)) if header else (690, 225))
-    review = drop_file(state[0], *point, "settings-drop")
-    if "back to settings" in text(review[1]) and not offers_install(text(review[1])):
-        key("Escape")
-        sleep(1)
-        review = observe("return-to-apps")
-    if "gallery" in text(review[1]) and not offers_install(text(review[1])):
-        # Read the local-app section below the gallery without selecting any entries.
-        x("mousemove", "--window", review[0], 760, 495, "click", "--repeat", 12, 5)
-        sleep(1)
-        lower = observe("lower-apps")
-        if re.search("apps on this device|drop.*pack", text(lower[1])):
-            return drop_file(lower[0], 720, 590, "local-pack")
-    return review
+    point = pack_button(state[1])
+    if not point or window() != state[0]:
+        raise RuntimeError("Local Install a Boltex pack button not found")
+    x("mousemove", "--window", state[0], *point, "click", 1)
+    sleep(1.4)
+    chooser = observe("file-picker")
+    if chooser[0] == state[0] or not re.search(
+            "open|select file|file name|recently used|cancel", text(chooser[1])):
+        raise RuntimeError("No separate Boltex file picker")
+    key("ctrl+l")
+    sleep(0.35)
+    x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
+    sleep(0.6)
+    key("Return")
+    sleep(1.8)
+    return observe("file-review")
 
 
 def install():
@@ -490,9 +433,11 @@ def install():
     if "keychain" in words or "reaching boltex" in words or "sign in" in words:
         raise RuntimeError("Startup panel still open")
     bar_y = next((py for word, px, py in state[1] if 70 < py < 175 and word == "search"), 125)
-    # Linux 1.0.5 accepts the URI as text on the main launcher.
-    state = settings_drop()
-    if not offers_install(text(state[1])) or not click(state, ["install"]):
+    state = settings_import()
+    # The background toolbar also contains the word Install.
+    review = [(v, px, py) for v, px, py in state[1]
+              if v == "install" and (px, py) != pack_button(state[1])]
+    if not offers_install(text(state[1])) or not click((state[0], review), ["install"]):
         raise RuntimeError("Peerstep installation was not offered")
     sleep(1)
     if not window():
@@ -571,9 +516,6 @@ def exercise():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        drag_source()
-        sys.exit()
     empty_session_keyring()
     wm = sp.Popen(["openbox", "--config-file", str(ROOT / "wm.xml")],
                   stdout=sp.DEVNULL, stderr=sp.DEVNULL)
