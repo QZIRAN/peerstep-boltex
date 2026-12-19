@@ -270,7 +270,7 @@ if __name__ == "__main__":
     started = monotonic()
     with open("app.log", "wb") as log:
         executable = Path(os.environ["PEERSTEP_APP"]).resolve(strict=True)
-        assert executable.parent == ROOT / "desktop/usr/bin"
+        assert executable == Path("/usr/bin/bolt") and os.getuid() == 1000
         app = sp.Popen([str(executable)], stdout=log, stderr=log, start_new_session=True)
         try:
             install()
