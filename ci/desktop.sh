@@ -108,8 +108,10 @@ cat > build/Dockerfile <<DOCKER
 FROM $image
 COPY deps/usr/ /usr/
 COPY deps/etc/ /etc/
-COPY Boltex.AppImage /test/
-COPY squashfs-root/ /opt/boltex/
+# Keep owner-only AppImage files accessible to the extracting user's
+# counterpart in the read-only container. Do not change file modes.
+COPY --chown=1000:1000 Boltex.AppImage /test/
+COPY --chown=1000:1000 squashfs-root/ /opt/boltex/
 COPY gui.py peerstep.boltpack peerstep.sha256 /test/
 USER 1000
 DOCKER
@@ -148,6 +150,12 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     cd "$PEERSTEP_DIR"
     test -w /evidence
     test -x /opt/boltex/AppRun
+    test -O /opt/boltex/AppRun
+    test ! -w /opt/boltex/AppRun
+    if test -e /opt/boltex/usr/bin/bolt; then
+      test -x /opt/boltex/usr/bin/bolt
+      echo "Unprivileged launcher and application executable on read-only image"
+    fi
     export PEERSTEP_APP=/opt/boltex/AppRun
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.

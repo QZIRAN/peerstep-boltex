@@ -667,6 +667,11 @@ if __name__ == "__main__":
                 if hint.encode() in message:
                     print("Startup diagnostic:", hint)
             for line in message.splitlines():
+                if b"permission denied" in line:
+                    markers = ("apprun", "appimage", "/opt/boltex", "/tmp/", "usr/bin/bolt",
+                               "exec", "spawn", "helper", "mount", "open", "create", "mkdir",
+                               "sandbox", "webkit", "bubblewrap", "cannot access")
+                    print("Permission context", [s for s in markers if s.encode() in line])
                 if not re.search(rb"error|failed|not found|critical|cannot|denied|no such file", line):
                     continue
                 # Fixed public diagnostics only. Never print paths or arbitrary log data.
