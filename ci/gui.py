@@ -371,7 +371,11 @@ def verified_button(rgb):
         return None
     for left in (339, 504):
         sample = b"".join(rgb[(1440*y+left)*3:(1440*y+left+144)*3] for y in range(610, 632))
-        if sha256(sample).hexdigest() == "320d212471a33bd11f925abd3faca4b38189358de8fbbae33dbafaabb89c0fe6":
+        if sha256(sample).hexdigest() in {
+                # The two official distributions use different font rendering.
+                "320d212471a33bd11f925abd3faca4b38189358de8fbbae33dbafaabb89c0fe6",  # DEB
+                "2d997843a17d00251df974610056aab31ea9215f6d3edbfafdca54e3cdeda721",  # AppImage
+        }:
             return left+72, 621
     return None
 
