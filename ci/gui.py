@@ -172,20 +172,25 @@ def launcher_ready(words, width):
 
 def startup():
     sleep(8)
-    if not window():
-        x("key", "ctrl+alt+space")
-    wait_window(22)
-    for attempt in range(8):
+    restored = False
+    for attempt in range(10):
         sleep(3)
+        if not window():
+            # A global toggle can hide the splash instead of opening the launcher.
+            # Never send the shortcut again while a visible window is transitioning.
+            if restored:
+                wait_window(6)
+            else:
+                restored = True
+                x("key", "ctrl+alt+space")
+                sleep(1.5)
+                wait_window(8)
         state = observe("startup-" + str(attempt))
         geometry = x("getwindowgeometry", "--shell", state[0])
         width = int(re.search(r"WIDTH=(\d+)", geometry).group(1))
         if content_ready(state[1]) and launcher_ready(state[1], width):
             return state
-        if attempt == 3:
-            # Linux shortcut documented by the first-run tour. No sign-in clicks.
-            x("key", "ctrl+alt+space")
-            wait_window(5)
+        print("Waiting for the local launcher, no input sent to the welcome window")
     raise RuntimeError("Local launcher unavailable. No sign-in or import attempted.")
 
 
@@ -451,6 +456,10 @@ if __name__ == "__main__":
                          "cannot open shared object file", "library", "schema", "settings",
                          "ssl", "tls", "certificate", "fatal", "wayland", "appimage",
                          "resource", "compositing", "render", "connection refused")
+                terms += ("database", "postgres", "initdb", "disk", "no space", "timeout",
+                          "read-only", "read only", "refused", "backend", "unavailable",
+                          "keychain", "keyring", "connect", "service", "user", "splash",
+                          "starting", "startup", "session", "server", "network", "local")
                 tags = [term for term in terms if term.encode() in line]
                 if len(tags) >= 2:
                     print("Diagnostic categories:", ", ".join(tags))
