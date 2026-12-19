@@ -447,11 +447,24 @@ def settings_import():
         raise RuntimeError("No separate Boltex file picker")
     key("ctrl+l")
     sleep(0.35)
-    x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
-    sleep(0.6)
+    x("type", "--delay", "40", str(ROOT / "incoming" / "peerstep.boltpack"))
+    sleep(0.8)
+    # The chooser belongs to the application and contains a single test file.
+    observe("selected-pack", chooser[0])
     key("Return")
     sleep(1.8)
     return observe("file-review")
+
+
+def pack_diagnostic(output):
+    # Classify only the test app's documented pack-install messages.
+    # Never publish log excerpts, arbitrary paths, or data from other events.
+    kinds = (b"bundle.json", b"not_a_pack", b"manifest", b"signature", b"missing",
+             b"tar", b"gzip", b"decode", b"read-only", b"permission denied",
+             b"no such file", b"too large", b"invalid", b"not found", b"refused",
+             b"peerstep.boltpack", b"unsupported", b"version", b"schema")
+    return sorted({key.decode() for line in output.lower().splitlines()
+                   if b"user_utils: install pack" in line for key in kinds if key in line})
 
 
 def install():
@@ -590,6 +603,13 @@ if __name__ == "__main__":
             # A live process can still have a failed web view. Report categories
             # only. Never publish the application log or environment contents.
             message = Path("app.log").read_bytes()[:150000].lower()
+            print("Pack event classes", pack_diagnostic(message))
+            # This private tmpfs started empty. Limit this check to the
+            # documented app troubleshooting log in that disposable directory.
+            for log_path in ROOT.rglob("bolt-startup.log"):
+                if log_path.resolve().is_relative_to(ROOT) and log_path.is_file():
+                    with log_path.open("rb") as stream:
+                        print("Install event classes", pack_diagnostic(stream.read(1000000)))
             for hint in ["cannot open display", "error while loading shared libraries",
                          "sandbox", "permission denied", "segmentation fault", "not found", "panic",
                          "gbm buffer", "egl", "dmabuf", "webprocess", "networkprocess",

@@ -18,6 +18,8 @@ node "$cli" verify "$app"
 node "$cli" keygen --out signer.pem >/dev/null
 node "$cli" pack "$app" --personal --key signer.pem --out peerstep.boltpack
 rm -- signer.pem
+node "$cli" verify peerstep.boltpack
+sha256sum peerstep.boltpack > peerstep.sha256
 python3 -I -B "$root/test_plan.py"
 python3 -I -B "$root/test_live.py"
 
@@ -42,6 +44,7 @@ apt-get "${opts[@]}" -s --no-install-recommends install minisign xdotool openbox
   libgl1-mesa-dri libegl-mesa0 xdg-dbus-proxy libglib2.0-bin glib-networking gsettings-desktop-schemas \
   gnome-keyring libsecret-1-0 libsecret-tools dbus-bin python3 python3-gi gir1.2-gtk-3.0 ffmpeg \
   shared-mime-info adwaita-icon-theme libgdk-pixbuf2.0-bin libgtk-3-bin \
+  tar gzip libarchive-tools \
   libayatana-appindicator3-1 libwebkit2gtk-4.1-0 \
   | awk '$1=="Inst"{print $2}' > needed
 if [[ -s needed ]]; then
@@ -95,14 +98,14 @@ test -x deps/usr/bin/python3 || test -L deps/usr/bin/python3
 test -s deps/etc/ssl/certs/ca-certificates.crt
 mkdir build
 mv deps desktop build/
-cp "$root/ci/gui.py" peerstep.boltpack build/
+cp "$root/ci/gui.py" peerstep.boltpack peerstep.sha256 build/
 chmod 644 build/peerstep.boltpack
 cat > build/Dockerfile <<DOCKER
 FROM $image
 COPY deps/usr/ /usr/
 COPY deps/etc/ /etc/
 COPY desktop/usr/ /usr/
-COPY gui.py peerstep.boltpack /test/
+COPY gui.py peerstep.boltpack peerstep.sha256 /test/
 USER 1000
 DOCKER
 docker build --network=none --tag peerstep-check:local build
@@ -119,7 +122,19 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     cd "$PEERSTEP_DIR"
     export HOME=$PWD/home TMPDIR=$PWD/tmp XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m700 "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR"
+    # Supply only the verified archive in a dedicated file chooser directory.
+    mkdir -m700 incoming
+    cd incoming
     cp /test/peerstep.boltpack .
+    sha256sum -c /test/peerstep.sha256
+    gzip -t peerstep.boltpack
+    tar -xOzf peerstep.boltpack bundle.json > "$TMPDIR/gnu.json"
+    bsdtar -xOzf peerstep.boltpack bundle.json > "$TMPDIR/bsd.json"
+    test -s "$TMPDIR/gnu.json"
+    cmp "$TMPDIR/gnu.json" "$TMPDIR/bsd.json"
+    python3 -I -c "import json,sys; data=json.load(open(sys.argv[1])); assert data[\"manifest_count\"] == 3" "$TMPDIR/gnu.json"
+    echo "Both archive readers confirmed bundle.json with three manifests"
+    cd ..
     test -w /evidence
     # Extracted packages do not run the update-alternatives scripts.
     # Use the reference BLAS and LAPACK libraries from the signed archives.
