@@ -51,7 +51,10 @@ def drag_source():
     box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
                         [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
     uri = (ROOT / "peerstep.boltpack").as_uri()
-    box.connect("drag-data-get", lambda w, c, data, info, t: data.set_uris([uri]))
+    def deliver(widget, context, data, info, timestamp):
+        data.set_uris([uri])
+        print("GTK drop target requested the Peerstep package URI")
+    box.connect("drag-data-get", deliver)
     win.add(box)
     win.show_all()
     Gtk.main()
@@ -175,12 +178,34 @@ def startup():
     raise RuntimeError("No rendered application content. Import was not attempted.")
 
 
+def tour_controls(words, width, height):
+    # Bounds observed in the 1.0.5 Linux first-run panel. Do not interact with
+    # account, capture or integration controls when layout or text is unknown.
+    if (width, height) != (892, 720):
+        return None
+    if ("reaching boltex" in words or "press ctrl alt space" in words
+            or ("customize" in words and "anywhere" in words)):
+        return 709, 170
+    if "page capture" in words and "settings" in words and "turn" in words:
+        return 853, 617
+    return None
+
+
 def install():
     state = startup()
     for i in range(4):
         words = text(state[1])
         if "keychain access" in words or "sign in instead" in words:
             raise RuntimeError("Startup blocked. No personal sign-in attempted.")
+        geom = dict(re.findall(r"(\w+)=(\d+)", x("getwindowgeometry", "--shell", state[0])))
+        target = tour_controls(words, int(geom["WIDTH"]), int(geom["HEIGHT"]))
+        if target and window() == state[0]:
+            x("mousemove", "--window", state[0], *target, "click", 1)
+            sleep(1.2)
+            if not window():
+                break
+            state = observe("dismiss-" + str(i))
+            continue
         if not re.search("welcome|getting started|onboarding|quick tour|choose your", words):
             break
         if not click(state, ["skip", "later", "continue", "next"]):
@@ -193,7 +218,12 @@ def install():
         sleep(1)
     wid = wait_window(5)
     x("windowactivate", wid)
-    icon = sp.Popen([sys.executable, __file__, "drag-source"])
+    state = observe("launcher", wid)
+    words = text(state[1])
+    if "keychain" in words or "reaching boltex" in words:
+        raise RuntimeError("Startup panel still open")
+    bar_y = next((py for word, px, py in state[1] if 70 < py < 175 and word == "search"), 125)
+    icon = sp.Popen([sys.executable, "-u", __file__, "drag-source"])
     try:
         sleep(1.5)
         source = x("search", "--onlyvisible", "--name", "^Package file$").splitlines()[-1]
@@ -202,7 +232,7 @@ def install():
         for distance in [12, 24, 40, 65, 90]:
             x("mousemove_relative", distance, 0)
             sleep(0.12)
-        x("mousemove", "--window", wid, 250, 40)
+        x("mousemove", "--window", wid, 250, bar_y)
         sleep(0.55)
         x("mousemove_relative", 10, 2)
         sleep(0.5)
@@ -219,11 +249,17 @@ def install():
         sleep(1)
     state = observe("installed")
     if "peerstep" in text(state[1]):
+        if "install anyway" in text(state[1]):
+            click(state, ["anyway"])
+            state = observe("confirmed")
         click(state, ["done", "close"])
     if not window():
         x("key", "ctrl+alt+space")
         sleep(1)
     # First-run approval, only for the local Peerstep pack.
+    launcher = observe("preflight")
+    if "search" in text(launcher[1]):
+        x("mousemove", "--window", launcher[0], 220, bar_y, "click", 1)
     query("vite")
     for i in range(4):
         state = observe("approval-" + str(i))
