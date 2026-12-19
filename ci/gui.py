@@ -17,8 +17,8 @@ assert Path(os.environ["XAUTHORITY"]).is_relative_to(ROOT)
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("GdkX11", "3.0")
-from gi.repository import Gdk, GdkX11, Gtk
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gtk
 
 
 def empty_session_keyring():
@@ -104,17 +104,15 @@ def observe(label, wid=None):
     if window() != wid:
         raise RuntimeError("Unexpected focus change")
     # Boltex resizes the same X11 window from a compact bar to a full panel.
-    # Drain size notifications and use current X geometry for the screenshot.
-    while Gtk.events_pending():
-        Gtk.main_iteration_do(False)
-    native = GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(), int(wid))
+    # Open a fresh capture for this XID. A cached GTK foreign surface
+    # can keep the old bounds (892 x 720) after expanding the settings.
     geom = dict(re.findall(r"(\w+)=(\d+)", x("getwindowgeometry", "--shell", wid)))
     width, height = int(geom["WIDTH"]), int(geom["HEIGHT"])
-    buf = Gdk.pixbuf_get_from_window(native, 0, 0, width, height)
-    if buf is None:
-        raise RuntimeError("Unable to read application window")
     image = OUT / ("step-" + label + ".png")
-    buf.savev(str(image), "png", [], [])
+    sp.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "x11grab", "-framerate", "10",
+            "-window_id", wid, "-video_size", f"{width}x{height}", "-i", os.environ["DISPLAY"],
+            "-frames:v", "1", "-threads", "1", "-y", str(image)], check=True, timeout=6)
+    buf = GdkPixbuf.Pixbuf.new_from_file(str(image))
     larger = buf.scale_simple(width*2, height*2, 2)
     raw = larger.save_to_bufferv("png", [], [])[1]
     tsv = sp.check_output(["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
@@ -367,19 +365,35 @@ def settings_drop():
             state = observe("apps")
     if not re.search("apps on this device|boltpack|drop.*pack|boltex apps", text(state[1])):
         raise RuntimeError("The personal pack import area is unavailable")
+    # Only the toolbar above the gallery may be used for importing.
+    toolbar = [(word, px, py) for word, px, py in state[1]
+               if 130 <= py < 290 and px > 330]
+    if click((state[0], toolbar), ["import", "browse", "choose"]):
+        chooser = observe("file-picker")
+        if "boltpack" in text(chooser[1]) and not offers_install(text(chooser[1])):
+            if click(chooser, ["browse", "choose"]):
+                chooser = observe("choose-pack")
+        if re.search("open|select file|file name|recently used", text(chooser[1])) and chooser[0] != state[0]:
+            key("ctrl+l")
+            x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
+            key("Return")
+            sleep(2)
+            return observe("file-review")
+        return chooser
     point = next(((x0, y0) for word, x0, y0 in state[1]
-                  if word == "drop" and y0 > 165 and x0 > 90), (445, 445))
+                  if word == "drop" and y0 > 165 and x0 > 90), (690, 225))
     review = drop_file(state[0], *point, "settings-drop")
-    if not offers_install(text(review[1])) and "peerstep" not in text(review[1]):
-        # A file picker, if available, must be scoped to Boltpack import.
-        if "boltpack" in text(review[1]) and click(review, ["browse", "choose", "import"]):
-            chooser = observe("file-picker")
-            if re.search("open|select file|file name", text(chooser[1])):
-                key("ctrl+l")
-                x("type", "--delay", "30", str(ROOT / "peerstep.boltpack"))
-                key("Return")
-                sleep(2)
-                review = observe("file-review")
+    if "back to settings" in text(review[1]) and not offers_install(text(review[1])):
+        key("Escape")
+        sleep(1)
+        review = observe("return-to-apps")
+    if "gallery" in text(review[1]) and not offers_install(text(review[1])):
+        # Read the local-app section below the gallery without selecting any entries.
+        x("mousemove", "--window", review[0], 760, 495, "click", "--repeat", 12, 5)
+        sleep(1)
+        lower = observe("lower-apps")
+        if re.search("apps on this device|drop.*pack", text(lower[1])):
+            return drop_file(lower[0], 720, 590, "local-pack")
     return review
 
 
