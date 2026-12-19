@@ -161,21 +161,32 @@ def content_ready(words):
     return any(len(word) >= 3 and word not in menu for word, _, _ in words)
 
 
+def launcher_ready(words, width):
+    # The large welcome carousel can appear transiently before the
+    # local desktop is ready. It has no launcher controls.
+    label = text(words)
+    if width > 1080 or "sign in" in label or "keychain" in label:
+        return False
+    return bool(re.search("search|reaching|ctrl alt|anywhere|customize|quick note|page capture", label))
+
+
 def startup():
     sleep(8)
     if not window():
         x("key", "ctrl+alt+space")
     wait_window(22)
-    for attempt in range(6):
+    for attempt in range(8):
         sleep(3)
         state = observe("startup-" + str(attempt))
-        if content_ready(state[1]):
+        geometry = x("getwindowgeometry", "--shell", state[0])
+        width = int(re.search(r"WIDTH=(\d+)", geometry).group(1))
+        if content_ready(state[1]) and launcher_ready(state[1], width):
             return state
-        if attempt == 2:
-            # The Linux launcher has its own shortcut and may be a separate window.
+        if attempt == 3:
+            # Linux shortcut documented by the first-run tour. No sign-in clicks.
             x("key", "ctrl+alt+space")
             wait_window(5)
-    raise RuntimeError("No rendered application content. Import was not attempted.")
+    raise RuntimeError("Local launcher unavailable. No sign-in or import attempted.")
 
 
 def tour_controls(words, width, height):
@@ -245,7 +256,17 @@ def settings_drop():
         sleep(1)
         state = observe("preferences")
     if "apps on this device" not in text(state[1]):
-        if click(state, ["sections"]):
+        opened = click(state, ["sections"])
+        if not opened:
+            # On the compact settings screen, use the observed button
+            # next to Back only when the settings row is firmly located.
+            point = next(((192, py) for word, px, py in state[1]
+                          if word == "back" and 70 < px < 150 and 200 < py < 420), None)
+            if point:
+                x("mousemove", "--window", state[0], *point, "click", 1)
+                sleep(1.2)
+                opened = True
+        if opened:
             state = observe("sections")
         # The narrow Linux layout uses a vertical icon rail. Use labelled
         # sections or their tooltips rather than a guessed position.
@@ -306,7 +327,7 @@ def install():
     x("windowactivate", wid)
     state = observe("launcher", wid)
     words = text(state[1])
-    if "keychain" in words or "reaching boltex" in words:
+    if "keychain" in words or "reaching boltex" in words or "sign in" in words:
         raise RuntimeError("Startup panel still open")
     bar_y = next((py for word, px, py in state[1] if 70 < py < 175 and word == "search"), 125)
     # Linux 1.0.5 accepts the URI as text on the main launcher.
