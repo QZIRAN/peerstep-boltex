@@ -41,6 +41,7 @@ apt-get "${opts[@]}" -s --no-install-recommends install minisign xdotool openbox
   ca-certificates fonts-dejavu-core fontconfig xkb-data x11-xkb-utils xauth xvfb dbus-x11 dbus-daemon \
   libgl1-mesa-dri libegl-mesa0 xdg-dbus-proxy libglib2.0-bin glib-networking gsettings-desktop-schemas \
   gnome-keyring libsecret-1-0 libsecret-tools dbus-bin python3 python3-gi gir1.2-gtk-3.0 ffmpeg \
+  shared-mime-info adwaita-icon-theme libgdk-pixbuf2.0-bin libgtk-3-bin \
   libayatana-appindicator3-1 libwebkit2gtk-4.1-0 \
   | awk '$1=="Inst"{print $2}' > needed
 if [[ -s needed ]]; then
@@ -51,6 +52,12 @@ fi
 export PATH="$PWD/deps/usr/bin:$PATH"
 lib="$PWD/deps/usr/lib/x86_64-linux-gnu"
 LD_LIBRARY_PATH="$lib" glib-compile-schemas deps/usr/share/glib-2.0/schemas
+# Populate only the temporary image data used by the native GTK file chooser.
+LD_LIBRARY_PATH="$lib" update-mime-database deps/usr/share/mime
+test -s deps/usr/share/mime/mime.cache
+if [[ -x deps/usr/bin/gtk-update-icon-cache ]]; then
+  LD_LIBRARY_PATH="$lib" gtk-update-icon-cache -f -t deps/usr/share/icons/Adwaita
+fi
 mkdir -p deps/etc/ssl/certs
 cat deps/usr/share/ca-certificates/mozilla/*.crt > deps/etc/ssl/certs/ca-certificates.crt
 base=https://github.com/SparcleHQ/sparcle.app/releases/download/v1.0.5
@@ -122,6 +129,12 @@ docker run --rm --init --read-only --user "1000:$(id -g)" --cap-drop ALL \
     export LD_LIBRARY_PATH="$libs/blas:$libs/lapack"
     ffmpeg -version > /dev/null
     ffprobe -version > /dev/null
+    loader="$libs/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders"
+    if test -x "$loader"; then
+      "$loader" > "$TMPDIR/loaders.cache"
+      export GDK_PIXBUF_MODULE_FILE="$TMPDIR/loaders.cache"
+    fi
+    python3 -I -c "from gi.repository import Gio; assert Gio.content_type_guess(\"a.png\", None)[0] == \"image/png\""
     test -x /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess
     python3 -I -c "import ssl; assert ssl.create_default_context().get_ca_certs()"
     export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 OMP_THREAD_LIMIT=1

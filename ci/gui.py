@@ -432,8 +432,15 @@ def settings_import():
         point = verified_button(rgb)
     if not point or window() != state[0]:
         raise RuntimeError("Local Install a Boltex pack button not found")
-    x("mousemove", "--window", state[0], *point, "click", 1)
-    sleep(1.4)
+    x("mousemove", "--window", state[0], *point)
+    sleep(0.45)
+    x("click", 1)
+    for _ in range(14):
+        sleep(0.4)
+        active = window()
+        if active and active != state[0]:
+            break
+    print("Picker window sizes", [(w, h) for _, _, w, h in visible_windows()])
     chooser = observe("file-picker")
     if chooser[0] == state[0] or not re.search(
             "open|select file|file name|recently used|cancel", text(chooser[1])):
@@ -604,6 +611,10 @@ if __name__ == "__main__":
                           "read-only", "read only", "refused", "backend", "unavailable",
                           "keychain", "keyring", "connect", "service", "user", "splash",
                           "starting", "startup", "session", "server", "network", "local")
+                terms += ("filechooser", "file chooser", "dialog", "portal",
+                          "icon", "pixbuf", "mime", "gdk", "theme", "module",
+                          "dconf", "bus", "directory", "assertion", "load",
+                          "gtk_widget", "gtk_file", "critical", "warning")
                 tags = [term for term in terms if term.encode() in line]
                 if len(tags) >= 2:
                     print("Diagnostic categories:", ", ".join(tags))
